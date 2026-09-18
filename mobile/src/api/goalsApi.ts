@@ -1,4 +1,4 @@
-import { request, type ApiResult } from '@/src/api/client';
+import { request, upload, type ApiResult } from '@/src/api/client';
 import type { Goal } from '@/src/types';
 
 /** A picture chosen on the device, on its way to the server. */
@@ -19,29 +19,12 @@ export type GoalInput = {
   color?: string;
 };
 
-/**
- * Goals are sent as multipart whenever a picture goes with them, so the record
- * and its image arrive in one request rather than the app having to create a
- * goal and then patch a file onto it.
- *
- * React Native's FormData takes `{ uri, name, type }` where a browser would
- * take a File — the bytes are read from the device path at send time, so the
- * image is never loaded into JavaScript memory.
- */
-function toFormData(
-  fields: Record<string, string | number | boolean | undefined>,
-  image?: GoalImageUpload | null
-): FormData {
-  const form = new FormData();
-  for (const [key, value] of Object.entries(fields)) {
-    if (value !== undefined && value !== null) form.append(key, String(value));
+function fieldsOf(data: Record<string, string | number | boolean | undefined>): Record<string, string> {
+  const fields: Record<string, string> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (value !== undefined && value !== null) fields[key] = String(value);
   }
-  if (image) {
-    // The cast is the documented React Native shape; the DOM types this file is
-    // checked against only know about Blob.
-    form.append('image', { uri: image.uri, name: image.name, type: image.type } as unknown as Blob);
-  }
-  return form;
+  return fields;
 }
 
 export function fetchServerGoals(token: string): Promise<ApiResult<{ goals: Goal[] }>> {
@@ -53,10 +36,15 @@ export function createServerGoal(
   data: GoalInput & { id?: string },
   image?: GoalImageUpload | null
 ): Promise<ApiResult<{ goal: Goal }>> {
-  // Sent as JSON when there is no picture: it is the cheaper request, and the
-  // server accepts either.
-  const body = image ? toFormData({ ...data }, image) : data;
-  return request('/api/goals', { method: 'POST', body, token });
+  if (image) {
+    return upload('/api/goals', {
+      method: 'POST',
+      token,
+      file: { field: 'image', ...image },
+      fields: fieldsOf({ ...data }),
+    });
+  }
+  return request('/api/goals', { method: 'POST', body: data, token });
 }
 
 export function updateServerGoal(
@@ -65,8 +53,16 @@ export function updateServerGoal(
   data: Partial<GoalInput> & { removeImage?: boolean },
   image?: GoalImageUpload | null
 ): Promise<ApiResult<{ goal: Goal }>> {
-  const body = image ? toFormData({ ...data }, image) : data;
-  return request(`/api/goals/${encodeURIComponent(id)}`, { method: 'PATCH', body, token });
+  const path = `/api/goals/${encodeURIComponent(id)}`;
+  if (image) {
+    return upload(path, {
+      method: 'PATCH',
+      token,
+      file: { field: 'image', ...image },
+      fields: fieldsOf({ ...data }),
+    });
+  }
+  return request(path, { method: 'PATCH', body: data, token });
 }
 
 /** Resolves with no body — the server answers 204. */

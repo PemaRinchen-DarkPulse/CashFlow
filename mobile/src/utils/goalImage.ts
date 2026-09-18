@@ -24,7 +24,7 @@ export type PickResult =
  * the server refuses anything over eight, and none of that detail survives
  * being drawn at avatar or cover size.
  */
-const QUALITY = 0.8;
+const QUALITY = 0.55;
 
 /**
  * Android 13+ uses the system photo picker, which does not need
@@ -93,6 +93,8 @@ export async function pickImage(options: {
       allowsEditing: true,
       aspect: options.aspect,
       quality: QUALITY,
+      preferredAssetRepresentationMode:
+        ImagePicker.UIImagePickerPreferredAssetRepresentationMode?.Compatible,
     });
     if (result.canceled || !result.assets?.length) return { ok: false, reason: 'cancelled' };
 
