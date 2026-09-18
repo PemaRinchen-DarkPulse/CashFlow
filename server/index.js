@@ -10,10 +10,12 @@ const authRoutes = require('./src/routes/auth');
 const budgetRoutes = require('./src/routes/budgets');
 const debtRoutes = require('./src/routes/debts');
 const expenseRoutes = require('./src/routes/expenses');
+const feedbackRoutes = require('./src/routes/feedback');
 const goalRoutes = require('./src/routes/goals');
 const incomeRoutes = require('./src/routes/incomes');
 const preferenceRoutes = require('./src/routes/preferences');
 const profileRoutes = require('./src/routes/profile');
+const recoveryRoutes = require('./src/routes/recovery');
 
 const app = express();
 
@@ -48,8 +50,10 @@ app.get('/', (req, res) => {
   res.json({ message: 'Welcome to the CashFlow API' });
 });
 
-// The only routes reachable without a session — signing up and signing in.
+// The only routes reachable without a session — signing up, signing in,
+// resetting a password, and asking for help when the email is gone.
 app.use('/api/auth', authRoutes);
+app.use('/api/auth', recoveryRoutes);
 
 /**
  * Everything else is gated. Mounting the guard on the prefix rather than on
@@ -63,6 +67,7 @@ app.use('/api/accounts', accountRoutes);
 app.use('/api/budgets', budgetRoutes);
 app.use('/api/debts', debtRoutes);
 app.use('/api/expenses', expenseRoutes);
+app.use('/api/feedback', feedbackRoutes);
 app.use('/api/goals', goalRoutes);
 app.use('/api/incomes', incomeRoutes);
 app.use('/api/preferences', preferenceRoutes);

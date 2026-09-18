@@ -6,7 +6,7 @@ Personal finance tracker for Bhutan (currency `Nu.`). Expo React Native app plus
 
 | Part | Technology |
 |---|---|
-| Mobile | Expo SDK 54, React Native 0.81.5, React 19.1, expo-router 6 (typed routes), TypeScript |
+| Mobile | Expo SDK 57, React Native 0.86.3, React 19.2, expo-router 57 (typed routes), TypeScript |
 | Server | Node + Express 5, Mongoose 9, MongoDB Atlas |
 | Auth | JWT bearer (1 day), bcryptjs, email OTP via Brevo REST API |
 | File storage | Filebase (S3-compatible, IPFS-backed) via `@aws-sdk/client-s3` |
@@ -25,7 +25,7 @@ No root package.json. The two packages are installed and run independently.
 
 1. **The server is the source of truth for accounts, goals, debts, budgets, income, expenses, preferences and profile photos.** They are fetched on launch; an empty list from the server *is* the list. Never substitute local data for a failed fetch — screens distinguish loading / error / empty.
    - **Nothing renders half-loaded.** A section shows a skeleton, an error, an empty state, or the finished thing. Totals summed from a list are gated with that list, and goal pictures are prefetched before the goals reach the reducer, so a card never appears with a hole where its photo goes.
-2. **Notifications and rewards are device-local only** (AsyncStorage, key `cashflow:state:v4`). They are seeded with demo data on first run. The ledger, budgets, settings and currency belong to the account and are read back with everything else.
+2. **Notifications are device-local only** (AsyncStorage, key `cashflow:state:v7`). The ledger, budgets, settings and currency belong to the account and are read back with everything else. Auth secrets live in `expo-secure-store` (Keychain / Keystore).
 3. **Balances are computed on device and pushed** via `PATCH /api/accounts/:id`. Server routes must never also mutate a balance, or every change double-counts.
 4. **Every server query is scoped by `userId` from the verified session**, never from request input. Another user's row must read as 404.
 5. **Client-facing ids** (`acc-…`, `goal-…`, `inc-…`, `debt-…`, `bud-…`, `txn-…`) are strings unique *per user*, not globally. Re-POSTing a stored id returns the stored row — writes are idempotent so retries cannot duplicate.

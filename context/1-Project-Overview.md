@@ -10,17 +10,18 @@ Single-user-per-account. Every server record is owned by one signed-in user; the
 
 | Feature | Where |
 |---|---|
-| Email OTP registration (3 steps), password sign-in, biometric unlock | `mobile/app/(auth)/`, `server/src/routes/auth.js` |
+| Email OTP registration (3 steps), password sign-in, biometric unlock, password reset, manual account recovery | `mobile/app/(auth)/`, `server/src/routes/auth.js`, `server/src/routes/recovery.js` |
 | Profile photo and cover | `mobile/app/(tabs)/profile.tsx`, `server/src/routes/profile.js` |
+| In-app feedback | `mobile/app/send-feedback.tsx`, `server/src/routes/feedback.js` |
+| Data export (JSON / CSV) | `mobile/app/export-data.tsx` |
 | Accounts — wallets/bank accounts holding balances | `server/src/routes/accounts.js` |
 | Transactions — income and expense against an account and category | `mobile/app/add-transaction.tsx`, `server/src/routes/incomes.js`, `server/src/routes/expenses.js` |
 | Savings goals with an uploaded photo, target amount and free-choice deadline | `mobile/app/add-goal.tsx`, `server/src/routes/goals.js` |
 | Debts — money borrowed from or lent to a person, kept out of income/spending | `mobile/app/add-debt.tsx`, `mobile/app/edit-debt.tsx`, `server/src/routes/debts.js` |
 | Monthly category budgets with warning thresholds | `mobile/app/edit-budget.tsx`, `server/src/routes/budgets.js` |
 | Analytics — category breakdown, monthly totals, insights, tracking streak | `mobile/app/(tabs)/analytics.tsx`, `mobile/src/utils/analytics.ts` |
-| Rewards — points and badges for logging habits | `mobile/app/rewards.tsx` |
 | Notifications feed | `mobile/app/notifications.tsx` |
-| Preferences — hide balance, alerts, currency — follow the account across devices | `mobile/app/(tabs)/profile.tsx`, `server/src/routes/preferences.js` |
+| Preferences — hide balance, alerts, currency, analytics opt-in — follow the account across devices | `mobile/app/(tabs)/profile.tsx`, `server/src/routes/preferences.js` |
 
 Deliberately absent: the app never asks for or stores an account or card number.
 
@@ -30,12 +31,14 @@ Deliberately absent: the app never asks for or stores an account or card number.
 
 | Concern | Package |
 |---|---|
-| Framework | `expo` ~54.0.36, `react-native` 0.81.5, `react` 19.1.0 |
+| Framework | `expo` ^57, `react-native` 0.86.3, `react` 19.2.3 |
 | Routing | `expo-router` ~6.0.24, typed routes + React Compiler enabled |
 | Icons / fonts | `@expo/vector-icons` (Ionicons), `@expo-google-fonts/inter` |
 | Images | `expo-image`, `expo-image-picker` (crop via `allowsEditing`) |
-| Local storage | `@react-native-async-storage/async-storage` |
+| Local storage | `@react-native-async-storage/async-storage` (notifications only) |
 | Secure storage | `expo-secure-store`, `expo-local-authentication` |
+| Crash / analytics | `@react-native-firebase/crashlytics` + `analytics` (no-op in Expo Go; needs an EAS build) |
+| Share / export | `expo-sharing`, `jszip` |
 | Graphics | `react-native-svg`, `expo-linear-gradient` |
 | Motion / gesture | `react-native-reanimated`, `react-native-gesture-handler` |
 
@@ -64,7 +67,7 @@ Deliberately absent: the app never asks for or stores an account or card number.
 CashFlow/
 ├── mobile/
 │   ├── app/                  expo-router routes (file = screen)
-│   │   ├── (auth)/           login, register  — signed-out half
+│   │   ├── (auth)/           login, register, forgot-password, recovery
 │   │   ├── (tabs)/           Home, Activity, Analytics, Plan, Profile
 │   │   └── *.tsx             modal/detail screens
 │   ├── src/

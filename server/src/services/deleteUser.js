@@ -2,9 +2,11 @@ const Account = require('../models/Account');
 const Budget = require('../models/Budget');
 const Debt = require('../models/Debt');
 const Expense = require('../models/Expense');
+const Feedback = require('../models/Feedback');
 const Goal = require('../models/Goal');
 const Income = require('../models/Income');
 const Otp = require('../models/Otp');
+const RecoveryRequest = require('../models/RecoveryRequest');
 const filebase = require('./filebase');
 
 /**
@@ -17,18 +19,24 @@ const filebase = require('./filebase');
  */
 async function deleteUserAccount(user) {
   const goals = await Goal.find({ userId: user._id }).select('image.key');
-  const keys = [user.avatar?.key, user.cover?.key, ...goals.map((goal) => goal.image?.key)].filter(
-    Boolean
-  );
+  const feedback = await Feedback.find({ userId: user._id }).select('image.key');
+  const keys = [
+    user.avatar?.key,
+    user.cover?.key,
+    ...goals.map((goal) => goal.image?.key),
+    ...feedback.map((item) => item.image?.key),
+  ].filter(Boolean);
 
   await Promise.all([
     Account.deleteMany({ userId: user._id }),
     Budget.deleteMany({ userId: user._id }),
     Debt.deleteMany({ userId: user._id }),
     Expense.deleteMany({ userId: user._id }),
+    Feedback.deleteMany({ userId: user._id }),
     Goal.deleteMany({ userId: user._id }),
     Income.deleteMany({ userId: user._id }),
-    Otp.deleteOne({ email: user.email }),
+    Otp.deleteMany({ email: user.email }),
+    RecoveryRequest.deleteMany({ email: user.email }),
     user.deleteOne(),
   ]);
 

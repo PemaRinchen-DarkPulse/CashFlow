@@ -210,6 +210,10 @@ async function uploadGoalImage({ userId, goalId, file }) {
   return uploadImage({ folder: 'goals', userId, id: goalId, file });
 }
 
+async function uploadFeedbackImage({ userId, feedbackId, file }) {
+  return uploadImage({ folder: 'feedback', userId, id: feedbackId, file });
+}
+
 /** `kind` is `avatar` or `cover` — one object per slot, replaced on each upload. */
 async function uploadProfileImage({ userId, kind, file }) {
   return uploadImage({ folder: 'profile', userId, id: kind, file });
@@ -343,6 +347,7 @@ module.exports = {
   SIGNED_URL_TTL,
   isConfigured,
   uploadGoalImage,
+  uploadFeedbackImage,
   uploadProfileImage,
   deleteObject,
   signedUrl,

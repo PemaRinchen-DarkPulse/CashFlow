@@ -13,6 +13,7 @@ const DEFAULT_PREFERENCES = Object.freeze({
   budgetAlerts: true,
   goalReminders: true,
   weeklyDigest: true,
+  analyticsOptIn: false,
 });
 
 /**
@@ -43,6 +44,11 @@ const preferencesSchema = new mongoose.Schema(
     goalReminders: { type: Boolean, default: DEFAULT_PREFERENCES.goalReminders },
     /** A Sunday summary of the week. */
     weeklyDigest: { type: Boolean, default: DEFAULT_PREFERENCES.weeklyDigest },
+    /**
+     * Coarse usage events, off until they opt in. Crash reports are separate
+     * and are not stored here.
+     */
+    analyticsOptIn: { type: Boolean, default: DEFAULT_PREFERENCES.analyticsOptIn },
   },
   { _id: false }
 );

@@ -23,12 +23,14 @@ Request flow: `index.js` → `cors` → `express.json` → route-level middlewar
 `index.js` mounts `requireAuth` on the `/api` prefix rather than per route:
 
 ```js
-app.use('/api/auth', authRoutes);   // the only unauthenticated routes
+app.use('/api/auth', authRoutes);   // sign-up, sign-in, password reset
+app.use('/api/auth', recoveryRoutes); // lost-email recovery (also public)
 app.use('/api', requireAuth);       // everything below is private by default
 app.use('/api/accounts', accountRoutes);
 app.use('/api/budgets', budgetRoutes);
 app.use('/api/debts', debtRoutes);
 app.use('/api/expenses', expenseRoutes);
+app.use('/api/feedback', feedbackRoutes);
 app.use('/api/goals', goalRoutes);
 app.use('/api/incomes', incomeRoutes);
 app.use('/api/preferences', preferenceRoutes);
@@ -41,18 +43,20 @@ A router added under `/api` after this line is protected the moment it is mounte
 
 ## Database
 
-MongoDB via Mongoose. Eight collections.
+MongoDB via Mongoose. Ten collections.
 
 | Collection | Model | Owner key | Indexes |
 |---|---|---|---|
 | `users` | `User` | — | `email` unique. Preferences, avatar and cover are embedded subdocuments, not collections — one set per account |
-| `otps` | `Otp` | — | `email` unique; TTL on `expiresAt` (self-sweeping) |
+| `otps` | `Otp` | — | `{email, purpose}` unique; TTL on `expiresAt` (self-sweeping) |
 | `accounts` | `Account` | `userId` | `{userId, id}` unique |
 | `incomes` | `Income` | `userId` | `{userId, id}` unique; `{userId, date: -1}` |
 | `expenses` | `Expense` | `userId` | `{userId, id}` unique; `{userId, date: -1}` |
 | `goals` | `Goal` | `userId` | `{userId, id}` unique; `{userId, deadline: 1}` |
 | `debts` | `Debt` | `userId` | `{userId, id}` unique; `{userId, date: -1}` |
 | `budgets` | `Budget` | `userId` | `{userId, id}` unique; `{userId, categoryId}` unique — one monthly cap per spending category |
+| `feedbacks` | `Feedback` | `userId` | `{userId, createdAt}` |
+| `recoveryrequests` | `RecoveryRequest` | email | `{email, status, createdAt}` — audit trail for manual account recovery |
 
 Every owned collection carries both a Mongo `_id` and a client-facing `id` string. The client id is what the phone's local records point at, and is unique **per user** — two users can both hold `acc-everyday`.
 
@@ -89,10 +93,10 @@ GestureHandlerRootView
 
 | Group | Screens |
 |---|---|
-| `(auth)` | `login`, `register` |
+| `(auth)` | `login`, `register`, `forgot-password`, `recovery`, `recover-code` |
 | `(tabs)` | `index` (Home), `transactions` (Activity), `analytics`, `goals` (Plan), `profile` |
-| root modals | `add-transaction`, `add-goal`, `add-debt`, `edit-debt`, `edit-budget` |
-| root screens | `transaction/[id]`, `notifications`, `rewards` |
+| root modals | `add-transaction`, `add-goal`, `add-debt`, `edit-debt`, `edit-budget`, `send-feedback`, `export-data` |
+| root screens | `transaction/[id]`, `notifications`, `about` |
 
 ### State
 
@@ -101,7 +105,7 @@ Two React contexts. No Redux/Zustand.
 | Context | Holds | Persistence |
 |---|---|---|
 | `AuthContext` | session status, token, user, biometric enrolment | `expo-secure-store` (keychain), AsyncStorage on web |
-| `FinanceContext` | the whole `FinanceState` + server sync for accounts, goals, debts, budgets, income | AsyncStorage `cashflow:state:v4` |
+| `FinanceContext` | the whole `FinanceState` + server sync for accounts, goals, debts, budgets, income | AsyncStorage `cashflow:state:v7` (notifications + partial profile only) |
 
 `FinanceContext` is a `useReducer` over `FinanceState` plus effects that reconcile with the server.
 
@@ -115,10 +119,10 @@ Two React contexts. No Redux/Zustand.
 | Budgets | Server | Fetched on launch; excluded from the persisted local state and from the seed. Add, edit and delete are server-first. Spent is derived from the ledger, never stored |
 | Income total | Server | `GET /api/incomes?from&to` for the current month |
 | Expenses | Server | Fetched on launch; add/delete server-first; excluded from the persisted local state. Own collection, parallel to income, so each side's totals never scan the other |
-| Preferences | Server | Fetched on launch; excluded from the persisted local state. Currency plus the four toggles live on the `User` document, so a second phone reads the same set. Biometric unlock stays on the device — the hardware is here |
+| Preferences | Server | Fetched on launch; excluded from the persisted local state. Currency plus the five toggles live on the `User` document, so a second phone reads the same set. Biometric unlock stays on the device — the hardware is here |
 | Profile photos | Server | Avatar and cover on `User`. Fetched with `/api/auth/me`; signed per read; not seeded or persisted. Prefetched before the account is released, so the header never draws a hole |
 | Transactions | Server | Fetched on launch (income and expenses as two collections, merged into one list). Not seeded, not persisted. Activity shows only these rows |
-| Notifications, rewards | Device | AsyncStorage only |
+| Notifications | Device | AsyncStorage only (`cashflow:state:v7`) |
 
 ### Data flow — balances
 

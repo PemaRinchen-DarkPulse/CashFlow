@@ -56,6 +56,8 @@ Copy from `.env.example`. dotenv only reads `KEY=value` lines.
 | `FILEBASE_BUCKET` | no | Lowercase S3 name, 3–63 characters. |
 | `FILEBASE_ENDPOINT` | no | Defaults to `https://s3.filebase.com`. |
 | `FILEBASE_REGION` | no | Defaults to `us-east-1`. |
+| `OPERATOR_EMAIL` | no | Inbox for feedback and recovery requests. Rows still land in Mongo if blank. |
+| `RECOVERY_ADMIN_SECRET` | no | `X-Recovery-Secret` for operator password resets. Blank disables that endpoint. |
 
 Generate a session secret:
 
@@ -77,7 +79,7 @@ server/
     ├── config/env.js     Reads and checks env
     ├── db/connect.js     Mongo connection (cached on Vercel)
     ├── middleware/       requireAuth, errorHandler
-    ├── models/           User, Account, Income, Expense, Budget, Goal, Debt, Otp
+    ├── models/           User, Account, Income, Expense, Budget, Goal, Debt, Otp, Feedback, RecoveryRequest
     ├── routes/           One router per resource
     ├── services/         mailer, otp, Filebase, delete-user
     └── utils/            ApiError, tokens, validate, presentUser
@@ -85,7 +87,7 @@ server/
 
 ## Auth
 
-Unauthenticated: `POST /api/auth/register/*`, `POST /api/auth/login`, and `GET /`.
+Unauthenticated: `POST /api/auth/register/*`, `POST /api/auth/login`, password reset, recovery, and `GET /`.
 
 Everything under `/api` except `/api/auth` needs `Authorization: Bearer <token>`.
 
@@ -95,6 +97,11 @@ Everything under `/api` except `/api/auth` needs `Authorization: Bearer <token>`
 | `POST` | `/api/auth/register/verify` | Trade the code for a short-lived pass |
 | `POST` | `/api/auth/register/complete` | Set password, create the user, open a session |
 | `POST` | `/api/auth/login` | Email + password → `{ user, token, expiresAt }` |
+| `POST` | `/api/auth/password/forgot` | Email a reset code (same reply whether the address exists) |
+| `POST` | `/api/auth/password/reset` | Code + new password |
+| `POST` | `/api/auth/recovery/request` | Lost-email help request |
+| `POST` | `/api/auth/recovery/complete` | Operator mints a one-time code (`X-Recovery-Secret`) |
+| `POST` | `/api/auth/recovery/redeem` | Code + new password |
 | `GET` | `/api/auth/me` | Current user (used on app launch) |
 | `PATCH` | `/api/auth/me` | Rename |
 | `PATCH` | `/api/auth/password` | Change password (needs the current one) |
@@ -115,8 +122,9 @@ All lists are per user. Client ids (`acc-…`, `goal-…`, …) are unique per u
 | Budgets | `/api/budgets` | One cap per expense category. Spent is not stored. |
 | Goals | `/api/goals` | JSON or multipart (photo). Max 50. |
 | Debts | `/api/debts` | Repay with `PATCH` raising `repaid`. |
-| Preferences | `/api/preferences` | `GET` is always complete. `PATCH` is partial. |
+| Preferences | `/api/preferences` | `GET` is always complete. `PATCH` is partial. Includes `analyticsOptIn`. |
 | Profile photos | `/api/me/photos` | Private bucket; links are signed on read. |
+| Feedback | `/api/feedback` | `POST` only. Optional screenshot. |
 
 Errors look like `{ "error": "<code>", "message": "<text>" }`.
 
@@ -133,6 +141,8 @@ This folder is the Vercel project (**Root Directory = `server`**).
    - `EMAIL_FROM`
    - `EMAIL_FROM_NAME` (optional)
    - Filebase keys if you use photos
+   - `OPERATOR_EMAIL` (optional)
+   - `RECOVERY_ADMIN_SECRET` (optional)
 4. In MongoDB Atlas → **Network Access**, allow `0.0.0.0/0`. Vercel IPs change; a single office IP will block the function.
 5. Redeploy.
 

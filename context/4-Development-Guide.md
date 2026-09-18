@@ -30,6 +30,8 @@ cd server && cp .env.example .env
 | `FILEBASE_BUCKET` | no | **Lowercase only.** Boot warns and suggests a fix if it contains capitals |
 | `FILEBASE_ENDPOINT` | no | Defaults `https://s3.filebase.com` |
 | `FILEBASE_REGION` | no | Defaults `us-east-1` |
+| `OPERATOR_EMAIL` | no | Inbox for feedback and recovery requests. Rows still land in Mongo if blank |
+| `RECOVERY_ADMIN_SECRET` | no | `X-Recovery-Secret` for operator password resets |
 
 `.env` is gitignored. Never commit real values; never paste them into documentation.
 

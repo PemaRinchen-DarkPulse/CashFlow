@@ -8,6 +8,9 @@ Status as of the current working tree. Nothing here is marked complete unless th
 |---|---|---|
 | Email OTP registration (3 steps) | Complete | Rate limited; no `User` row until the code is verified |
 | Login / `me` / `logout` | Complete | Stateless JWT, 1 day; uniform wrong-credentials reply with timing equalisation |
+| Password reset (email OTP) | Complete | `POST /api/auth/password/forgot` + `/reset`; OTP `purpose` keeps this apart from sign-up |
+| Manual account recovery | Complete | Request + secret-gated complete + redeem; `RecoveryRequest` is the audit trail |
+| In-app feedback | Complete | `POST /api/feedback`; Mongo row is the source of truth; operator email is best-effort |
 | `requireAuth` gate on `/api` | Complete | Mounted on the prefix, so new routers are private by default |
 | Accounts CRUD | Complete | 20 per user; last account protected |
 | Incomes CRUD + month totals | Complete | Own collection; server-side sum over the filter |
@@ -15,8 +18,8 @@ Status as of the current working tree. Nothing here is marked complete unless th
 | Goals CRUD | Complete | 50 per user; JSON or multipart |
 | Debts CRUD | Complete | 200 per user; repayment is a `PATCH` raising `repaid`, capped at `principal` |
 | Budgets CRUD | Complete | One cap per expense category; `limit` > 0; spent is not stored |
-| Preferences | Complete | Embedded on `User`; GET always complete; PATCH is partial; unknown keys rejected |
-| Filebase upload / replace / delete | Complete | Verified end to end against the live bucket. Goals and profile photos share the same service |
+| Preferences | Complete | Embedded on `User`; GET always complete; PATCH is partial; unknown keys rejected. Includes `analyticsOptIn` (default off) |
+| Filebase upload / replace / delete | Complete | Verified end to end against the live bucket. Goals, profile photos and feedback screenshots share the same service |
 | Presigned image URLs | Complete | 7-day TTL, generated per read (`present` / `presentUser`) |
 | Bucket auto-provisioning | Complete | `HeadBucket`, create only on a genuine 404, cached per boot |
 | Upload validation | Complete | MIME allowlist, 8 MB cap, magic-number check |
@@ -27,6 +30,12 @@ Status as of the current working tree. Nothing here is marked complete unless th
 | Feature | Status | Notes |
 |---|---|---|
 | Auth screens + biometric unlock | Complete | `expo-secure-store` + `expo-local-authentication` |
+| Forgot password (email OTP) | Complete | `forgot-password` screen |
+| Lost-email recovery | Complete | Request form + recovery-code redeem |
+| Send feedback | Complete | Profile → one-screen form, optional screenshot, auto context |
+| Export my data | Complete | JSON or CSV zip via the share sheet; unencrypted-file warning |
+| Crash reporting | Complete | Firebase Crashlytics; no-op in Expo Go; anonymized install UUID |
+| Opt-in analytics | Complete | Coarse events, no amounts/categories/balances; Profile toggle |
 | Accounts wired to server | Complete | Fetch on launch, create/delete server-first, debounced balance push |
 | Goals wired to server | Complete | Fetch on launch; add/delete server-first; contribute patches `saved` |
 | Goal lists never render half-loaded | Complete | The pictures are prefetched before the goals are dispatched, and the totals card is gated with the list, so a tab is skeleton, error, empty or finished — never partly drawn |
@@ -39,20 +48,25 @@ Status as of the current working tree. Nothing here is marked complete unless th
 | Expenses wired to server | Complete | Fetch on launch; add/delete server-first; older local rows handed off; Activity/Home gated on loading |
 | "Earned this month" from database | Complete | Shows `—` + retry when the server cannot be reached, rather than a stale local sum |
 | Transactions | Complete (server list) | Activity shows only database rows. Both halves fetched on launch; nothing is seeded or persisted |
-| Notifications, rewards | Not Implemented (server) | Device-only, AsyncStorage. Fully working locally. Settings, currency and budgets now live on the account |
+| Notifications | Device-only | AsyncStorage. Settings, currency and budgets live on the account |
+| Rewards | Removed | Points/badges stripped in V2; storage key bumped to `v7` so old blobs are discarded |
 | Custom calendar drawer | Complete | Fixed six-row grid so the sheet does not resize between months |
 | Skeleton loading states | Complete | Balance card, stat tiles, account and goal lists |
 | Actionable empty states | Complete | Stat tiles become a tappable prompt when empty or offline |
 | Dark launch (no white flash) | Complete | Legacy `expo.splash` key added for Expo Go; loading states paint `colors.bg` |
 | Shared `BackButton` | Complete | Circular, used by every `ScreenHeader` |
 
+## V2.1 — not this slice
+
+Recurring transactions and bill reminders, statement CSV import, group expense splitting, and the home-screen quick-add widget stay out until the Trust slice has been in friends' hands.
+
 ## Known technical debt
 
 | Item | Impact |
 |---|---|
 | **No automated tests in either package** | Everything has been verified by throwaway Node scripts against live services. There is no regression net |
-| Transactions are no longer the source of spending history | A reinstall still loses notifications and rewards. The ledger and budgets now come back from the database |
-| `mobile/src/data/seed.ts` still populates a fresh install | Demo rewards appear before any real data. Accounts, goals, debts, budgets, settings and expenses are no longer seeded or persisted |
+| A reinstall still loses notifications | The ledger and budgets come back from the database |
+| Crashlytics needs an EAS build | Expo Go no-ops. Requires a Firebase project and `google-services.json` |
 | No pagination anywhere on the client | `GET /api/incomes` supports `limit`/`from`/`to`, but nothing else does and no screen pages |
 | `prettier` disagrees with the codebase | No config committed; `--check` fails on untouched files. Use eslint only |
 | `Goal.icon` is vestigial | The icon picker was removed; every new goal saves the same `flag` fallback |
@@ -64,9 +78,12 @@ Status as of the current working tree. Nothing here is marked complete unless th
 |---|---|
 | MongoDB Atlas reachability | Intermittent `ReplicaSetNoPrimary` from this machine during recent work — DNS/network, and IP whitelisting. Not a code fault, but it blocks any test run |
 | Filebase account mismatch | The bucket was auto-created in whichever account the current key belongs to. If that is not the account in the Filebase console, there is now an unused empty `cashflow` bucket in the other one — worth confirming which account holds live data |
+| Firebase project | Crash reports will not upload until a Firebase Android app is created, `google-services.json` is added, and a preview APK is rebuilt |
+| `OPERATOR_EMAIL` / `RECOVERY_ADMIN_SECRET` | Optional at boot. Feedback still stores without the email; operator recovery complete 502s until the secret is set |
 
 ## Next recommended work
 
-1. **Stop seeding a signed-in user.** Demo rewards appear alongside real server data. Seed only when there is no session.
-2. **Add a test runner.** Server-side is the higher value: the routes have well-defined contracts and the ad-hoc scripts written during development can be adapted directly.
-3. **Confirm the Filebase account**, then decide whether to keep the auto-created bucket or repoint `FILEBASE_BUCKET`.
+1. **Add a test runner.** Server-side is the higher value: the routes have well-defined contracts and the ad-hoc scripts written during development can be adapted directly.
+2. **Confirm the Filebase account**, then decide whether to keep the auto-created bucket or repoint `FILEBASE_BUCKET`.
+3. **Stand up Firebase** and rebuild the preview APK so Crashlytics is live for friends-beta.
+4. **V2.1 retention:** recurring transactions, statement CSV import, group splits, quick-add.

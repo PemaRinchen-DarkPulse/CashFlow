@@ -46,8 +46,9 @@ CashFlow is a tracker you type into, not a bank connection.
 - Save toward a goal with a photo, a target, and a date
 - Track money borrowed from or lent to someone
 - Read analytics and a tracking streak
-- Earn points and badges for logging (kept on the device)
-- Hide balances, pick a currency, change password, or delete the account
+- Hide balances, pick a currency, or opt into analytics
+- Send feedback, export a JSON or CSV copy of your data, or recover the account if email is gone
+- Change password or delete the account
 
 ## What’s in this repo
 
@@ -78,4 +79,4 @@ How to run and deploy the API: [server/README.md](server/README.md).
 
 ---
 
-CashFlow · v1.0.0 · Made by Pema Rinchen
+CashFlow · v2.0.0 · Made by Pema Rinchen

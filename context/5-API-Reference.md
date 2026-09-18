@@ -36,6 +36,31 @@ Rate limited: 10 per 15 min.
 Body: `email`, `password` → `200 { user, token, expiresAt }`.
 A wrong email and a wrong password both answer `bad_credentials` (401), and a miss burns comparable bcrypt time so response timing cannot reveal which addresses exist.
 
+### `POST /api/auth/password/forgot`
+Rate limited: 5 per 15 min.
+
+Body: `{ email }` → `200 { expiresInSec }`. If the address has an account, emails a 6-digit reset code (`purpose: password_reset`). The reply is the same whether or not the address exists.
+
+### `POST /api/auth/password/reset`
+Rate limited: 10 per 15 min.
+
+Body: `{ email, code, newPassword }` → `204`. A sign-up code cannot be spent here.
+
+### `POST /api/auth/recovery/request`
+Rate limited: 5 per 15 min.
+
+Body: `{ name, email, howToReach }` → `201 { ok: true }`. Always created; whether the email has a user is not confirmed to the client. Emails `OPERATOR_EMAIL` if set.
+
+### `POST /api/auth/recovery/complete`
+Operator-only. Header `X-Recovery-Secret` must match `RECOVERY_ADMIN_SECRET`. Rate limited: 10 per 15 min.
+
+Body: `{ email, howVerified }` → `{ email, code, expiresInSec }`. The plaintext code is returned once (and emailed to the operator, never to the user's old inbox). 30-minute TTL.
+
+### `POST /api/auth/recovery/redeem`
+Rate limited: 10 per 15 min.
+
+Body: `{ email, code, newPassword }` → `204`. Misses answer `bad_credentials`.
+
 ## Authenticated
 
 ### `GET /api/auth/me`
@@ -182,15 +207,15 @@ A singleton on the `User` document, not a collection. There is always exactly on
 | Method | Path | Body | Response |
 |---|---|---|---|
 | `GET` | `/api/preferences` | — | `{ preferences }` every key present |
-| `PATCH` | `/api/preferences` | any of `currency`, `hideBalance`, `budgetAlerts`, `goalReminders`, `weeklyDigest` | `{ preferences }` |
+| `PATCH` | `/api/preferences` | any of `currency`, `hideBalance`, `budgetAlerts`, `goalReminders`, `weeklyDigest`, `analyticsOptIn` | `{ preferences }` |
 
 **Preferences shape**
 
 ```
-{ currency, hideBalance, budgetAlerts, goalReminders, weeklyDigest }
+{ currency, hideBalance, budgetAlerts, goalReminders, weeklyDigest, analyticsOptIn }
 ```
 
-- A user who has never changed anything gets the defaults (`Nu.`, all toggles on) rather than a 404: "never configured" and "configured to the defaults" are the same thing to the app.
+- A user who has never changed anything gets the defaults (`Nu.`, hide-balance and the three reminder toggles on, `analyticsOptIn` off) rather than a 404: "never configured" and "configured to the defaults" are the same thing to the app.
 - Every PATCH field is optional, but at least one recognised field is required (`empty_patch` 400). Unknown keys are `unknown_setting` (400) rather than ignored — a typo must not look like it saved.
 - Toggles must be real booleans. The string `"false"` is rejected: `Boolean("false")` is `true`, so coercion would store the opposite of what was asked.
 - `currency` is a symbol (`Nu.`, `$`, `INR`), 1–8 characters, no whitespace inside.
@@ -233,6 +258,16 @@ Money going out. Parallel to `incomes` rather than a shared ledger table, so "ea
 - **Does not touch account balances.** The client owns those and pushes them separately; doing both would double-count.
 - Cap `too_many_expenses` (409) at 2000.
 
+## Feedback — `src/routes/feedback.js`
+
+A signed-in note, optional screenshot. Rate limited: 8 per 15 min.
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| `POST` | `/api/feedback` | multipart: `message`, `appVersion?`, `os?`, `screen?`, `image?` | `201 { feedback }` |
+
+The row is the source of truth. Brevo mail to `OPERATOR_EMAIL` is best-effort and must not fail the submit. A screenshot uses Filebase (`feedback/<userId>/…`); if storage is down the text still lands.
+
 ---
 
 ## Mobile API clients — `mobile/src/api/`
@@ -240,7 +275,8 @@ Money going out. Parallel to `incomes` rather than a shared ledger table, so "ea
 | Module | Functions |
 |---|---|
 | `client.ts` | `request(path, { method, body, token })`, `isApiConfigured()`. Never throws — resolves `{ ok: true, data }` or `{ ok: false, code, message }`. Passes a `FormData` body through without a `content-type` header |
-| `authApi.ts` | `startRegistration`, `verifyRegistration`, `completeRegistration`, `login`, `fetchMe`, `updateMyName`, `changePassword`, `deleteMyAccount`, `logout` |
+| `authApi.ts` | `startRegistration`, `verifyRegistration`, `completeRegistration`, `login`, `fetchMe`, `updateMyName`, `changePassword`, `deleteMyAccount`, `logout`, `requestPasswordReset`, `confirmPasswordReset`, `requestAccountRecovery`, `redeemRecoveryCode` |
+| `feedbackApi.ts` | `sendFeedback`. Multipart with optional screenshot |
 | `profileApi.ts` | `updateServerPhotos`. Multipart when a file goes with it, JSON for a removal |
 | `accountsApi.ts` | `fetchServerAccounts`, `createServerAccount`, `updateServerAccount`, `deleteServerAccount` |
 | `debtsApi.ts` | `fetchServerDebts`, `createServerDebt`, `updateServerDebt`, `deleteServerDebt` |
@@ -258,4 +294,4 @@ React Native's `FormData` takes `{ uri, name, type }` where a browser takes a `F
 |---|---|---|
 | MongoDB Atlas | All persistence | `src/db/connect.js` |
 | Brevo REST v3 (`https://api.brevo.com/v3/smtp/email`) | OTP email | `src/services/mailer.js` |
-| Filebase S3 (`https://s3.filebase.com`) | Goal images | `src/services/filebase.js` |
+| Filebase S3 (`https://s3.filebase.com`) | Goal images, profile photos, feedback screenshots | `src/services/filebase.js` |

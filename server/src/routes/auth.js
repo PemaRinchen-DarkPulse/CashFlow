@@ -185,6 +185,57 @@ router.patch(
 );
 
 /**
+ * POST /api/auth/password/forgot — send a reset code if the address has an
+ * account. Always 200 with the same shape, so the reply cannot be used to
+ * discover which emails are registered. A live cooldown still 429s: that is
+ * the person who just asked, not an oracle.
+ */
+router.post(
+  '/password/forgot',
+  sendLimiter,
+  asyncHandler(async (req, res) => {
+    const email = requireEmail(req.body?.email);
+    const user = await User.findOne({ email });
+    if (!user) {
+      res.json({ expiresInSec: config.otp.ttlSeconds });
+      return;
+    }
+
+    const { expiresInSec } = await otpService.issue({
+      email,
+      name: user.name,
+      purpose: 'password_reset',
+    });
+    res.json({ expiresInSec });
+  })
+);
+
+/**
+ * POST /api/auth/password/reset — trade the emailed code for a new password.
+ * A sign-up code cannot be spent here: the OTP row is keyed by purpose.
+ */
+router.post(
+  '/password/reset',
+  guessLimiter,
+  asyncHandler(async (req, res) => {
+    const email = requireEmail(req.body?.email);
+    const code = requireCode(req.body?.code, config.otp.length);
+    const password = requirePassword(req.body?.newPassword);
+
+    await otpService.verify({ email, code, purpose: 'password_reset' });
+
+    const user = await User.findOne({ email });
+    if (!user) {
+      throw ApiError.badRequest('bad_code', 'That code is not right');
+    }
+
+    user.passwordHash = await bcrypt.hash(password, PASSWORD_ROUNDS);
+    await user.save();
+    res.status(204).end();
+  })
+);
+
+/**
  * DELETE /api/auth/me — close the account.
  *
  * The password is asked for again so a borrowed unlocked phone cannot wipe

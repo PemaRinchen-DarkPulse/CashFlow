@@ -145,4 +145,6 @@ module.exports = {
   },
 
   filebase,
+  operatorEmail: process.env.OPERATOR_EMAIL || '',
+  recoveryAdminSecret: process.env.RECOVERY_ADMIN_SECRET || '',
 };

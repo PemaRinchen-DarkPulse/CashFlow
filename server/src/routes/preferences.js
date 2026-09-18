@@ -9,7 +9,7 @@ const router = express.Router();
 const MAX_CURRENCY_LENGTH = 8;
 
 /** The on/off preferences, all read the same way. */
-const TOGGLES = ['hideBalance', 'budgetAlerts', 'goalReminders', 'weeklyDigest'];
+const TOGGLES = ['hideBalance', 'budgetAlerts', 'goalReminders', 'weeklyDigest', 'analyticsOptIn'];
 
 /** Only these keys are writable. Anything else is a client bug, not a no-op. */
 const ALLOWED = new Set(['currency', ...TOGGLES]);
