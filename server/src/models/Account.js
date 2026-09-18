@@ -18,6 +18,7 @@ const accountSchema = new mongoose.Schema(
 // point at, so it has to stay unique per user — but only per user, since two
 // people can both hold an account the app calls "acc-everyday".
 accountSchema.index({ userId: 1, id: 1 }, { unique: true });
+accountSchema.index({ userId: 1, createdAt: 1 });
 
 accountSchema.methods.toPublic = function toPublic() {
   return {

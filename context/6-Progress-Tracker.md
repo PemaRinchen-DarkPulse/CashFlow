@@ -23,6 +23,7 @@ Status as of the current working tree. Nothing here is marked complete unless th
 | Presigned image URLs | Complete | 7-day TTL, generated per read (`present` / `presentUser`) |
 | Bucket auto-provisioning | Complete | `HeadBucket`, create only on a genuine 404, cached per boot |
 | Upload validation | Complete | MIME allowlist, 8 MB cap, magic-number check |
+| `GET /api/bootstrap` | Complete | One launch read: user, preferences, accounts, goals, debts, budgets, expenses, incomes, month total. Queries run in parallel against per-user indexes |
 | Named storage errors | Complete | Storage failures answer 502 with a code, never an unhandled 500 |
 
 ## Mobile
@@ -36,18 +37,18 @@ Status as of the current working tree. Nothing here is marked complete unless th
 | Export my data | Complete | JSON or CSV zip via the share sheet; unencrypted-file warning |
 | Crash reporting | Complete | Firebase Crashlytics; no-op in Expo Go; anonymized install UUID |
 | Opt-in analytics | Complete | Coarse events, no amounts/categories/balances; Profile toggle |
-| Accounts wired to server | Complete | Fetch on launch, create/delete server-first, debounced balance push |
-| Goals wired to server | Complete | Fetch on launch; add/delete server-first; contribute patches `saved` |
-| Goal lists never render half-loaded | Complete | The pictures are prefetched before the goals are dispatched, and the totals card is gated with the list, so a tab is skeleton, error, empty or finished — never partly drawn |
-| Debts wired to server | Complete | Fetch on launch; add/edit/repay/delete all server-first; `edit-debt` screen; loading/error/empty states |
-| Budgets wired to server | Complete | Fetch on launch; add/edit/delete server-first; loading/error/empty on Home and Analytics; not seeded or persisted |
-| Preferences wired to server | Complete | Fetch on launch; toggles PATCH one field; currency rides along; loading/error on Profile; hide-balance waits with the balance card |
+| Accounts wired to server | Complete | Bootstrap on launch, create/delete server-first, debounced balance push |
+| Goals wired to server | Complete | Bootstrap on launch; add/delete server-first; contribute patches `saved` |
+| Goal lists never render half-loaded | Complete | Pictures prefetch after first paint; a missing photo falls back to the goal icon rather than holding the list |
+| Debts wired to server | Complete | Bootstrap on launch; add/edit/repay/delete all server-first; `edit-debt` screen; loading/error/empty states |
+| Budgets wired to server | Complete | Bootstrap on launch; add/edit/delete server-first; loading/error/empty on Home and Analytics; not seeded or persisted |
+| Preferences wired to server | Complete | Bootstrap on launch; toggles PATCH one field; currency rides along; loading/error on Profile; hide-balance waits with the balance card |
 | Goal photo upload with crop | Complete | Dropzone UI, square crop, uploads with the goal in one request |
-| Profile photos wired to server | Complete | Avatar (square) and cover (16:9) on the User; upload/replace/remove server-first; warmed before the account is released |
-| Income mirrored to server | Complete | Fetch on launch into the ledger; add/delete server-first; month total still a separate summed read |
-| Expenses wired to server | Complete | Fetch on launch; add/delete server-first; older local rows handed off; Activity/Home gated on loading |
+| Profile photos wired to server | Complete | Avatar (square) and cover (16:9) on the User; upload/replace/remove server-first; warmed after first paint |
+| Income mirrored to server | Complete | Bootstrap on launch into the ledger; add/delete server-first; month total arrives with bootstrap |
+| Expenses wired to server | Complete | Bootstrap on launch; add/delete server-first; older local rows handed off; Activity/Home gated on loading |
 | "Earned this month" from database | Complete | Shows `—` + retry when the server cannot be reached, rather than a stale local sum |
-| Transactions | Complete (server list) | Activity shows only database rows. Both halves fetched on launch; nothing is seeded or persisted |
+| Transactions | Complete (server list) | Activity shows only database rows. Both halves arrive on bootstrap; nothing is seeded or persisted |
 | Notifications | Device-only | AsyncStorage. Settings, currency and budgets live on the account |
 | Rewards | Removed | Points/badges stripped in V2; storage key bumped to `v7` so old blobs are discarded |
 | Custom calendar drawer | Complete | Fixed six-row grid so the sheet does not resize between months |

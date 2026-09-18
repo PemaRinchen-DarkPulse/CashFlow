@@ -7,6 +7,7 @@ const { errorHandler, notFound } = require('./src/middleware/errorHandler');
 const requireAuth = require('./src/middleware/requireAuth');
 const accountRoutes = require('./src/routes/accounts');
 const authRoutes = require('./src/routes/auth');
+const bootstrapRoutes = require('./src/routes/bootstrap');
 const budgetRoutes = require('./src/routes/budgets');
 const debtRoutes = require('./src/routes/debts');
 const expenseRoutes = require('./src/routes/expenses');
@@ -64,6 +65,7 @@ app.use('/api/auth', recoveryRoutes);
 app.use('/api', requireAuth);
 
 app.use('/api/accounts', accountRoutes);
+app.use('/api/bootstrap', bootstrapRoutes);
 app.use('/api/budgets', budgetRoutes);
 app.use('/api/debts', debtRoutes);
 app.use('/api/expenses', expenseRoutes);

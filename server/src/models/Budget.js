@@ -29,6 +29,7 @@ budgetSchema.index({ userId: 1, id: 1 }, { unique: true });
 // two numbers on the same progress bar, which is a contradiction rather than
 // a feature.
 budgetSchema.index({ userId: 1, categoryId: 1 }, { unique: true });
+budgetSchema.index({ userId: 1, createdAt: 1 });
 
 budgetSchema.methods.toPublic = function toPublic() {
   return {

@@ -27,6 +27,7 @@ app.use('/api/auth', authRoutes);   // sign-up, sign-in, password reset
 app.use('/api/auth', recoveryRoutes); // lost-email recovery (also public)
 app.use('/api', requireAuth);       // everything below is private by default
 app.use('/api/accounts', accountRoutes);
+app.use('/api/bootstrap', bootstrapRoutes);
 app.use('/api/budgets', budgetRoutes);
 app.use('/api/debts', debtRoutes);
 app.use('/api/expenses', expenseRoutes);
@@ -113,15 +114,15 @@ Two React contexts. No Redux/Zustand.
 
 | Data | Source of truth | Notes |
 |---|---|---|
-| Accounts | Server | Fetched on launch; `accounts` is excluded from the persisted local state |
-| Goals | Server | Fetched on launch; excluded from the persisted local state and from the seed. The pictures are warmed into the image cache before the list is released, so `goalsLoading` covers them too |
-| Debts | Server | Fetched on launch; excluded from the persisted local state and from the seed. Add, edit, repay and delete are all server-first |
-| Budgets | Server | Fetched on launch; excluded from the persisted local state and from the seed. Add, edit and delete are server-first. Spent is derived from the ledger, never stored |
-| Income total | Server | `GET /api/incomes?from&to` for the current month |
-| Expenses | Server | Fetched on launch; add/delete server-first; excluded from the persisted local state. Own collection, parallel to income, so each side's totals never scan the other |
-| Preferences | Server | Fetched on launch; excluded from the persisted local state. Currency plus the five toggles live on the `User` document, so a second phone reads the same set. Biometric unlock stays on the device — the hardware is here |
-| Profile photos | Server | Avatar and cover on `User`. Fetched with `/api/auth/me`; signed per read; not seeded or persisted. Prefetched before the account is released, so the header never draws a hole |
-| Transactions | Server | Fetched on launch (income and expenses as two collections, merged into one list). Not seeded, not persisted. Activity shows only these rows |
+| Accounts | Server | Loaded by `GET /api/bootstrap` on launch; `accounts` is excluded from the persisted local state |
+| Goals | Server | Loaded by bootstrap; excluded from the persisted local state and from the seed. Pictures prefetch after first paint, not before |
+| Debts | Server | Loaded by bootstrap; excluded from the persisted local state and from the seed. Add, edit, repay and delete are all server-first |
+| Budgets | Server | Loaded by bootstrap; excluded from the persisted local state and from the seed. Add, edit and delete are server-first. Spent is derived from the ledger, never stored |
+| Income total | Server | `monthlyIncome` on bootstrap for the current month; retries still hit `GET /api/incomes?from&to` |
+| Expenses | Server | Loaded by bootstrap; add/delete server-first; excluded from the persisted local state. Own collection, parallel to income, so each side's totals never scan the other |
+| Preferences | Server | Loaded by bootstrap; excluded from the persisted local state. Currency plus the five toggles live on the `User` document, so a second phone reads the same set. Biometric unlock stays on the device — the hardware is here |
+| Profile photos | Server | Avatar and cover on `User`. Signed on bootstrap; not seeded or persisted. Prefetched after first paint |
+| Transactions | Server | Loaded by bootstrap (income and expenses as two collections, merged into one list). Not seeded, not persisted. Activity shows only these rows |
 | Notifications | Device | AsyncStorage only (`cashflow:state:v7`) |
 
 ### Data flow — balances
@@ -133,10 +134,10 @@ Server routes must never also adjust a balance — the income route documents th
 ### Data flow — income reconcile
 
 On launch, `FinanceContext`:
-1. reads `GET /api/incomes` for the current month,
+1. reads `GET /api/bootstrap` (ledger plus this month's income total),
 2. finds local income transactions in that month the server does not have,
 3. POSTs them with their local `txn-…` id (idempotent, so a retry cannot double-count),
-4. re-reads the total, so what the Home screen shows is a figure the database confirmed.
+4. uses `monthlyIncome` from bootstrap, so what the Home screen shows is a figure the database confirmed.
 
 ### API client
 

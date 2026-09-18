@@ -40,6 +40,7 @@ export default function SendFeedbackScreen() {
       return;
     }
     if (result.reason === 'denied') showToast('Allow photo access to attach a screenshot');
+    else if (result.reason === 'failed') showToast('That picture could not be used. Try another one.');
   };
 
   const submit = async () => {

@@ -1,3 +1,4 @@
+import 'react-native-reanimated';
 // Imported per weight rather than from the package root: the barrel `require`s
 // all 18 Inter faces (~6 MB of .ttf), of which this app uses five.
 import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
@@ -44,16 +45,6 @@ function RootNavigator() {
   const { status } = useAuth();
   const signedIn = status === 'signedIn';
 
-  useEffect(() => {
-    // The keychain read is quick, but the splash stays up until it lands so the
-    // login screen never flashes in front of an already-signed-in user.
-    if (status !== 'loading') SplashScreen.hideAsync().catch(() => {});
-  }, [status]);
-
-  // Same reasoning as above: the keychain read is quick, but a blank frame in
-  // the middle of it would still be a white one.
-  if (status === 'loading') return <View style={styles.root} />;
-
   return (
     <>
       <ScreenTracker />
@@ -85,6 +76,32 @@ function RootNavigator() {
   );
 }
 
+/**
+ * Fonts and the keychain read overlap. Holding AuthProvider behind the font
+ * load meant the splash waited for both in sequence.
+ */
+function AppShell({ fontsReady }: { fontsReady: boolean }) {
+  const { status } = useAuth();
+  const ready = fontsReady && status !== 'loading';
+
+  useEffect(() => {
+    if (ready) SplashScreen.hideAsync().catch(() => {});
+  }, [ready]);
+
+  return (
+    <FinanceProvider>
+      {ready ? (
+        <>
+          <StatusBar style="light" />
+          <RootNavigator />
+        </>
+      ) : (
+        <View style={styles.root} />
+      )}
+    </FinanceProvider>
+  );
+}
+
 export default function RootLayout() {
   const [loaded, error] = useFonts({
     Inter_400Regular,
@@ -98,23 +115,12 @@ export default function RootLayout() {
     initTelemetry().catch(() => {});
   }, []);
 
-  /**
-   * Painted rather than left empty. Returning `null` here mounts nothing at
-   * all, so for as long as the fonts take there is no view of ours on screen
-   * and the host's own white root shows through — which is the flash of white
-   * between the splash and the first screen.
-   */
-  if (!loaded && !error) return <View style={styles.root} />;
-
   return (
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
         <ToastProvider>
           <AuthProvider>
-            <FinanceProvider>
-              <StatusBar style="light" />
-              <RootNavigator />
-            </FinanceProvider>
+            <AppShell fontsReady={loaded || !!error} />
           </AuthProvider>
         </ToastProvider>
       </SafeAreaProvider>

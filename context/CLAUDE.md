@@ -23,8 +23,8 @@ No root package.json. The two packages are installed and run independently.
 
 ## Rules that matter
 
-1. **The server is the source of truth for accounts, goals, debts, budgets, income, expenses, preferences and profile photos.** They are fetched on launch; an empty list from the server *is* the list. Never substitute local data for a failed fetch — screens distinguish loading / error / empty.
-   - **Nothing renders half-loaded.** A section shows a skeleton, an error, an empty state, or the finished thing. Totals summed from a list are gated with that list, and goal pictures are prefetched before the goals reach the reducer, so a card never appears with a hole where its photo goes.
+1. **The server is the source of truth for accounts, goals, debts, budgets, income, expenses, preferences and profile photos.** Launch reads them in one `GET /api/bootstrap`; an empty list from the server *is* the list. Never substitute local data for a failed fetch — screens distinguish loading / error / empty.
+   - **Nothing renders half-loaded.** A section shows a skeleton, an error, an empty state, or the finished thing. Totals summed from a list are gated with that list. Goal pictures prefetch after first paint and fall back to the goal icon until they land.
 2. **Notifications are device-local only** (AsyncStorage, key `cashflow:state:v7`). The ledger, budgets, settings and currency belong to the account and are read back with everything else. Auth secrets live in `expo-secure-store` (Keychain / Keystore).
 3. **Balances are computed on device and pushed** via `PATCH /api/accounts/:id`. Server routes must never also mutate a balance, or every change double-counts.
 4. **Every server query is scoped by `userId` from the verified session**, never from request input. Another user's row must read as 404.

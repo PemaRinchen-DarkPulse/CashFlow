@@ -256,6 +256,8 @@ export default function ProfileScreen() {
     if (!picked.ok) {
       if (picked.reason === 'denied') {
         showToast('CashFlow needs access to your photos to use one here.');
+      } else if (picked.reason === 'failed') {
+        showToast('That picture could not be used. Try another one.');
       }
       return;
     }

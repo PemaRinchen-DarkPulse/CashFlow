@@ -67,7 +67,7 @@ Neither package has tests. `cd server && npm test` is a placeholder that exits 1
 
 ## Database
 
-MongoDB Atlas, no migrations and no seed script. Collections and indexes are created by Mongoose from the schemas on first write. The developer's current IP must be on the Atlas access list — a `MongooseServerSelectionError` naming `ReplicaSetNoPrimary` is almost always that, or a dropped network, not a code fault.
+MongoDB Atlas, no migrations and no seed script. Collections and indexes are created by Mongoose from the schemas. Production disables `autoIndex`, so `server/src/db/ensureIndexes.js` calls `createIndexes()` once per isolate after connect. The developer's current IP must be on the Atlas access list — a `MongooseServerSelectionError` naming `ReplicaSetNoPrimary` is almost always that, or a dropped network, not a code fault.
 
 Local demo data comes from `mobile/src/data/seed.ts` and exists only on the device.
 

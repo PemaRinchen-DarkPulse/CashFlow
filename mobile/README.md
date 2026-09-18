@@ -68,7 +68,7 @@ Profiles in `eas.json`:
 
 ## Crash reporting
 
-Crashes upload through Firebase Crashlytics on an EAS/dev-client build, never inside Expo Go. Create a Firebase Android app for `com.pemarinchen12.cashflow`, drop `google-services.json` in `mobile/`, and rebuild the preview APK. Analytics events stay off until the person opts in on Profile, and never carry amounts or category names.
+Crashes upload through Firebase Crashlytics on an EAS/dev-client build, never inside Expo Go. Preview APKs build without it: if `mobile/google-services.json` is missing, Firebase is left out of prebuild and telemetry is a no-op. To turn Crashlytics on, create a Firebase Android app for `com.pemarinchen12.cashflow`, drop `google-services.json` in `mobile/`, and rebuild. Analytics events stay off until the person opts in on Profile, and never carry amounts or category names.
 
 ## Layout
 

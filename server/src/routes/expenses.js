@@ -138,13 +138,12 @@ router.get(
     }
 
     const limit = readLimit(req.query.limit);
-    const expenses = await Expense.find(filter).sort({ date: -1 }).limit(limit);
-
-    // The running total is summed over the same filter rather than over the
-    // page, so a capped listing still reports the truth.
-    const [totals] = await Expense.aggregate([
-      { $match: filter },
-      { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } },
+    const [expenses, [totals] = []] = await Promise.all([
+      Expense.find(filter).sort({ date: -1 }).limit(limit),
+      Expense.aggregate([
+        { $match: filter },
+        { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } },
+      ]),
     ]);
 
     res.json({

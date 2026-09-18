@@ -70,6 +70,7 @@ import {
   updateServerGoal,
   type GoalImageUpload,
 } from '@/src/api/goalsApi';
+import { fetchBootstrap } from '@/src/api/bootstrapApi';
 import {
   fetchServerPreferences,
   updateServerPreferences,
@@ -150,6 +151,16 @@ type Action =
   | { type: 'updateSetting'; key: keyof Settings; value: boolean }
   | { type: 'setPreferences'; preferences: ServerPreferences }
   | { type: 'setIdentity'; name: string; email: string; memberSince: string; avatar?: string; cover?: string }
+  | {
+      type: 'applyBootstrap';
+      accounts: Account[];
+      goals: Goal[];
+      debts: Debt[];
+      budgets: Budget[];
+      preferences: ServerPreferences;
+      expenses: Transaction[];
+      incomes: Transaction[];
+    }
   | { type: 'updateProfile'; name: string; email: string }
   | { type: 'readNotifications' }
   | { type: 'clearNotifications' }
@@ -384,6 +395,22 @@ function reducer(state: FinanceState, action: Action): FinanceState {
       };
     }
 
+    case 'applyBootstrap': {
+      const { currency, ...settings } = action.preferences;
+      return {
+        ...state,
+        accounts: action.accounts,
+        goals: action.goals,
+        debts: action.debts,
+        budgets: action.budgets,
+        settings,
+        profile: { ...state.profile, currency },
+        transactions: [...action.expenses, ...action.incomes].sort(
+          (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+        ),
+      };
+    }
+
     case 'setIdentity':
       return {
         ...state,
@@ -587,6 +614,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const auth = useAuth();
   const token = auth?.token;
+  const hydrateAccountRef = useRef(auth.hydrateAccount);
+  hydrateAccountRef.current = auth.hydrateAccount;
+  const signOutRef = useRef(auth.signOut);
+  signOutRef.current = auth.signOut;
 
   /**
    * The balance the server last confirmed for each account. Spending moves a
@@ -622,6 +653,159 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /**
+   * The ledger, read in one round trip on every launch.
+   *
+   * Eight separate list calls each paid a Vercel and Atlas handshake. This
+   * pays that once. The per-resource effects below still run when something
+   * asks for a retry after a write.
+   */
+  useEffect(() => {
+    if (!hydrated) return;
+    if (!token) {
+      setAccountsLoading(false);
+      setGoalsLoading(false);
+      setDebtsLoading(false);
+      setBudgetsLoading(false);
+      setPreferencesLoading(false);
+      setExpensesLoading(false);
+      setIncomesLoading(false);
+      setMonthlyIncomeLoading(false);
+      return;
+    }
+
+    let active = true;
+
+    (async () => {
+      setAccountsLoading(true);
+      setGoalsLoading(true);
+      setDebtsLoading(true);
+      setBudgetsLoading(true);
+      setPreferencesLoading(true);
+      setExpensesLoading(true);
+      setIncomesLoading(true);
+      setMonthlyIncomeLoading(true);
+
+      const now = new Date();
+      const res = await fetchBootstrap(token, {
+        from: startOfMonth(now).toISOString(),
+        to: endOfMonth(now).toISOString(),
+      });
+      if (!active) return;
+
+      if (!res.ok) {
+        if (res.code === 'no_session') signOutRef.current();
+        setAccountsError(res.message);
+        setGoalsError(res.message);
+        setDebtsError(res.message);
+        setBudgetsError(res.message);
+        setPreferencesError(res.message);
+        setExpensesError(res.message);
+        setIncomesError(res.message);
+        setMonthlyIncome(null);
+        setAccountsLoading(false);
+        setGoalsLoading(false);
+        setDebtsLoading(false);
+        setBudgetsLoading(false);
+        setPreferencesLoading(false);
+        setExpensesLoading(false);
+        setIncomesLoading(false);
+        setMonthlyIncomeLoading(false);
+        return;
+      }
+
+      let expenses = res.data.expenses;
+      let incomes = res.data.incomes;
+
+      const storedExpenses = new Set(expenses.map((item) => item.id));
+      const pendingExpenses = transactionsRef.current.filter((item) => {
+        if (item.kind !== 'expense' || storedExpenses.has(item.id)) return false;
+        if (!item.accountId || item.id.startsWith('seed-')) return false;
+        return true;
+      });
+      if (pendingExpenses.length) {
+        await Promise.all(
+          pendingExpenses.map((item) =>
+            createServerExpense(token, {
+              id: item.id,
+              title: item.title,
+              accountId: item.accountId,
+              categoryId: item.categoryId,
+              amount: item.amount,
+              date: item.date,
+              note: item.note,
+            })
+          )
+        );
+        if (!active) return;
+        const again = await fetchServerExpenses(token, { limit: EXPENSE_LIST_LIMIT });
+        if (again.ok) expenses = again.data.expenses;
+      }
+
+      const storedIncomes = new Set(incomes.map((item) => item.id));
+      const pendingIncomes = transactionsRef.current.filter((item) => {
+        if (item.kind !== 'income' || storedIncomes.has(item.id)) return false;
+        if (!item.accountId || item.id.startsWith('seed-')) return false;
+        return true;
+      });
+      if (pendingIncomes.length) {
+        await Promise.all(
+          pendingIncomes.map((item) =>
+            createServerIncome(token, {
+              id: item.id,
+              title: item.title,
+              accountId: item.accountId,
+              categoryId: item.categoryId,
+              amount: item.amount,
+              date: item.date,
+              note: item.note,
+            })
+          )
+        );
+        if (!active) return;
+        const again = await fetchServerIncomes(token, { limit: INCOME_LIST_LIMIT });
+        if (again.ok) incomes = again.data.incomes;
+      }
+
+      if (!active) return;
+
+      hydrateAccountRef.current(res.data.user);
+      dispatch({
+        type: 'applyBootstrap',
+        accounts: res.data.accounts,
+        goals: res.data.goals,
+        debts: res.data.debts,
+        budgets: res.data.budgets,
+        preferences: res.data.preferences,
+        expenses,
+        incomes,
+      });
+      syncedBalances.current = new Map(res.data.accounts.map((item) => [item.id, item.balance]));
+      setMonthlyIncome(res.data.monthlyIncome);
+      setAccountsError(null);
+      setGoalsError(null);
+      setDebtsError(null);
+      setBudgetsError(null);
+      setPreferencesError(null);
+      setExpensesError(null);
+      setIncomesError(null);
+      setAccountsLoading(false);
+      setGoalsLoading(false);
+      setDebtsLoading(false);
+      setBudgetsLoading(false);
+      setPreferencesLoading(false);
+      setExpensesLoading(false);
+      setIncomesLoading(false);
+      setMonthlyIncomeLoading(false);
+
+      warmGoalImages(res.data.goals).catch(() => {});
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [token, hydrated]);
+
+  /**
    * The account list, read from the database on every launch.
    *
    * Nothing on the device stands in for it: what the server answers with is the
@@ -635,6 +819,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setAccountsLoading(false);
       return;
     }
+    if (accountsRefresh === 0) return;
 
     let active = true;
 
@@ -672,6 +857,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setGoalsLoading(false);
       return;
     }
+    if (goalsRefresh === 0) return;
 
     let active = true;
 
@@ -681,13 +867,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       if (!active) return;
 
       if (res.ok) {
-        // Nothing is released until the pictures are cached as well, so the
-        // list appears complete rather than filling itself in photo by photo.
-        await warmGoalImages(res.data.goals);
-        if (!active) return;
-
         dispatch({ type: 'setGoals', goals: res.data.goals });
         setGoalsError(null);
+        warmGoalImages(res.data.goals).catch(() => {});
       } else {
         setGoalsError(res.message);
       }
@@ -713,6 +895,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setDebtsLoading(false);
       return;
     }
+    if (debtsRefresh === 0) return;
 
     let active = true;
 
@@ -748,6 +931,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setBudgetsLoading(false);
       return;
     }
+    if (budgetsRefresh === 0) return;
 
     let active = true;
 
@@ -784,6 +968,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setPreferencesLoading(false);
       return;
     }
+    if (preferencesRefresh === 0) return;
 
     let active = true;
 
@@ -842,6 +1027,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setExpensesLoading(false);
       return;
     }
+    if (expensesRefresh === 0) return;
 
     let active = true;
 
@@ -911,6 +1097,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setIncomesLoading(false);
       return;
     }
+    if (incomesRefresh === 0) return;
 
     let active = true;
 
@@ -976,6 +1163,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setMonthlyIncomeLoading(false);
       return;
     }
+    if (incomeRefresh === 0) return;
 
     let active = true;
 

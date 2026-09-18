@@ -1,5 +1,6 @@
 import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
+import { NativeModules } from 'react-native';
 
 import { readSecret, writeSecret } from '@/src/store/authStorage';
 
@@ -36,8 +37,16 @@ function inExpoGo(): boolean {
   return Constants.appOwnership === 'expo';
 }
 
+function hasFirebaseNative(): boolean {
+  return Boolean(
+    NativeModules.RNFBAppModule ||
+      NativeModules.NativeRNFBTurboApp ||
+      NativeModules.RNFBCrashlyticsModule
+  );
+}
+
 function loadCrashlytics(): Crashlytics | null {
-  if (inExpoGo()) return null;
+  if (inExpoGo() || !hasFirebaseNative()) return null;
   try {
     // Native module — missing inside Expo Go, and until an EAS build with
     // google-services.json exists.
@@ -50,7 +59,7 @@ function loadCrashlytics(): Crashlytics | null {
 }
 
 function loadAnalytics(): Analytics | null {
-  if (inExpoGo()) return null;
+  if (inExpoGo() || !hasFirebaseNative()) return null;
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mod = require('@react-native-firebase/analytics');

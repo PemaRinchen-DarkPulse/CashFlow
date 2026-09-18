@@ -93,7 +93,9 @@ router.post(
     });
 
     const { token, expiresAt } = signSession(user);
-    res.status(201).json({ user: await presentUser(user), token, expiresAt });
+    // Photos are signed on the launch bootstrap, not here — signing them would
+    // hold the session back for a round trip the next screen does anyway.
+    res.status(201).json({ user: user.toPublic(), token, expiresAt });
   })
 );
 
@@ -119,7 +121,7 @@ router.post(
     if (!(await bcrypt.compare(password, user.passwordHash))) throw wrong;
 
     const { token, expiresAt } = signSession(user);
-    res.json({ user: await presentUser(user), token, expiresAt });
+    res.json({ user: user.toPublic(), token, expiresAt });
   })
 );
 

@@ -46,6 +46,16 @@ const BASE_URL = resolveBaseUrl();
 
 /** Give up before the user does; a phone on a bad network can hang far longer. */
 const TIMEOUT_MS = 15000;
+/** Photos go to Vercel then object storage — fifteen seconds is not enough. */
+const UPLOAD_TIMEOUT_MS = 60000;
+
+/**
+ * React Native's FormData is not always the same constructor `instanceof`
+ * sees in a release bundle, which made uploads look like JSON and fail.
+ */
+function isFormBody(body: unknown): body is FormData {
+  return !!body && typeof body === 'object' && typeof (body as FormData).append === 'function';
+}
 
 export type ApiSuccess<T> = { ok: true; data: T };
 export type ApiFailure = { ok: false; code: string; message: string };
@@ -78,7 +88,7 @@ export async function request<T>(
    * — setting one by hand omits that boundary and the server reads the whole
    * body as a single malformed part.
    */
-  const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+  const isForm = isFormBody(body);
 
   // React Native's AbortSignal is the `abort-controller` polyfill, which has no
   // static `timeout()`. Calling it throws a TypeError from inside the try below,
@@ -90,7 +100,7 @@ export async function request<T>(
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, TIMEOUT_MS);
+  }, isForm ? UPLOAD_TIMEOUT_MS : TIMEOUT_MS);
 
   let response: Response;
   try {

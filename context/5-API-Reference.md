@@ -64,7 +64,7 @@ Body: `{ email, code, newPassword }` → `204`. Misses answer `bad_credentials`.
 ## Authenticated
 
 ### `GET /api/auth/me`
-→ `{ user }`. Called on launch: 200 means the session is still good, 401 means show sign-in. `avatar` and `cover` are presigned URLs when a photo has been uploaded.
+→ `{ user }`. Launch no longer calls this — `GET /api/bootstrap` is the session check. `avatar` and `cover` are presigned URLs when a photo has been uploaded.
 
 ### `PATCH /api/auth/me`
 Rename the account. Body: `name` (non-empty, ≤ 80). → `{ user }`. Email is not editable here.
@@ -82,6 +82,13 @@ Body: `password`. → `204`. Wipes the user and everything they own (accounts, l
 
 ### `POST /api/auth/logout`
 → `204`. Stateless — only confirms the token was valid.
+
+### `GET /api/bootstrap`
+Launch payload. Optional `from`/`to` (ISO) bound the month used for `monthlyIncome`.
+
+→ `{ user, preferences, accounts, goals, debts, budgets, expenses, incomes, monthlyIncome }`.
+
+Expenses and incomes are capped at 2000, newest first. Goal and profile image URLs are presigned. A `401 no_session` means the stored token is dead. Per-resource list endpoints still exist for retries after a write.
 
 ### `GET /api/me/summary`
 → `{ user }`. Same shape as `/api/auth/me`, including signed photo URLs. Lives in `src/routes/profile.js`.

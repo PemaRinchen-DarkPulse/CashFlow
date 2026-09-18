@@ -15,7 +15,6 @@ import { Platform } from 'react-native';
 import {
   changePassword as changePasswordRequest,
   deleteMyAccount as deleteMyAccountRequest,
-  fetchMe,
   login as loginRequest,
   logout as logoutRequest,
   type ApiUser,
@@ -159,6 +158,11 @@ type AuthContextValue = {
    * a hole where a face should be.
    */
   replaceAccount: (user: ApiUser) => Promise<void>;
+  /**
+   * Fresh name/photos from launch bootstrap. Does not wait on the image cache,
+   * so the dashboard is not held behind a prefetch.
+   */
+  hydrateAccount: (user: ApiUser) => void;
   /** Replaces the password. A stored biometric secret is updated to match. */
   changePassword: (currentPassword: string, newPassword: string) => Promise<AuthResult>;
   /**
@@ -192,17 +196,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('signedIn');
   }, []);
 
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+
   useEffect(() => {
     (async () => {
-      const [stored, secret, support] = await Promise.all([
-        readSession(),
-        readSecret(BIOMETRIC_SECRET_KEY),
-        detectBiometrics(),
-      ]);
+      const stored = await readSession();
       if (!mounted.current) return;
 
-      setBiometrics(support);
-      setBiometricEnabled(!!secret && support.enrolled);
       setSavedEmail(stored?.email ?? null);
 
       // Nothing stored, or the day is up: straight to the sign-in screen.
@@ -212,40 +213,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      // The token looks live, but only the server can settle it — it may have
-      // been signed with a secret that has since changed, or belong to an
-      // account that is gone. Trust it while the check runs, so a flaky network
-      // on launch does not throw someone out to the login screen.
+      // Trust the stored token for first paint. Bootstrap is what actually
+      // proves it still works — a separate /me round trip was doubling the
+      // Vercel cold start before the dashboard could load.
       setSession(stored);
       setStatus('signedIn');
+    })();
+  }, []);
 
-      const result = await fetchMe(stored.token);
+  useEffect(() => {
+    (async () => {
+      const [secret, support] = await Promise.all([
+        readSecret(BIOMETRIC_SECRET_KEY),
+        detectBiometrics(),
+      ]);
       if (!mounted.current) return;
-      if (result.ok) {
-        // Fresh signed photo links, and a name that may have changed elsewhere.
-        await warmProfileImages(result.data.user);
-        if (!mounted.current) return;
-        await persist({ ...stored, user: result.data.user });
-        return;
-      }
-      if (result.code !== 'network_error' && result.code !== 'timeout') {
-        await deleteSecret(SESSION_KEY);
-        if (!mounted.current) return;
-        setSession(null);
-        setStatus('signedOut');
-      }
+      setBiometrics(support);
+      setBiometricEnabled(!!secret && support.enrolled);
     })();
   }, []);
 
   const adoptSession = useCallback(
     async (payload: SessionPayload) => {
-      await warmProfileImages(payload.user);
       await persist({
         token: payload.token,
         expiresAt: payload.expiresAt,
         user: payload.user,
         email: payload.user.email,
       });
+      warmProfileImages(payload.user).catch(() => {});
     },
     [persist]
   );
@@ -257,6 +253,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await persist({ ...session, user, email: user.email });
     },
     [persist, session]
+  );
+
+  const hydrateAccount = useCallback(
+    (user: ApiUser) => {
+      const current = sessionRef.current;
+      if (!current) return;
+      persist({ ...current, user, email: user.email }).catch(() => {});
+      warmProfileImages(user).catch(() => {});
+    },
+    [persist]
   );
 
   const signIn = useCallback<AuthContextValue['signIn']>(
@@ -414,6 +420,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       disableBiometrics,
       forgetDevice,
       replaceAccount,
+      hydrateAccount,
       changePassword,
       closeAccount,
     }),
@@ -431,6 +438,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       disableBiometrics,
       forgetDevice,
       replaceAccount,
+      hydrateAccount,
       changePassword,
       closeAccount,
     ]

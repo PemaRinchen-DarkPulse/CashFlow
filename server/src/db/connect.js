@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 
 const config = require('../config/env');
+const { ensureIndexes } = require('./ensureIndexes');
 const ApiError = require('../utils/ApiError');
 
 /**
@@ -35,6 +36,8 @@ async function connect() {
   if (connecting) return connecting;
 
   mongoose.set('strictQuery', true);
+  // Production would otherwise skip schema indexes; we create them ourselves.
+  mongoose.set('autoIndex', false);
   // Fail immediately if the link dropped, rather than parking the request.
   mongoose.set('bufferCommands', false);
   bindListeners();
@@ -44,6 +47,13 @@ async function connect() {
       serverSelectionTimeoutMS: 10000,
       // Serverless isolates should not hold a large idle pool.
       maxPoolSize: config.serverless ? 5 : 10,
+      minPoolSize: 0,
+    })
+    .then((connection) => {
+      // Do not hold the request on Atlas building indexes. Missing ones are
+      // created in the background; later queries on this isolate still see them.
+      ensureIndexes();
+      return connection;
     })
     .catch((error) => {
       connecting = null;
