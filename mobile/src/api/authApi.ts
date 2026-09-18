@@ -97,3 +97,50 @@ export function deleteMyAccount(token: string, password: string): Promise<ApiRes
 export function logout(token: string): Promise<ApiResult<void>> {
   return request('/api/auth/logout', { method: 'POST', token });
 }
+
+/** Email a reset code. The server answers the same way whether the address exists. */
+export function requestPasswordReset(
+  email: string
+): Promise<ApiResult<{ expiresInSec: number }>> {
+  return request('/api/auth/password/forgot', {
+    method: 'POST',
+    body: { email: email.trim().toLowerCase() },
+  });
+}
+
+export function confirmPasswordReset(
+  email: string,
+  code: string,
+  newPassword: string
+): Promise<ApiResult<void>> {
+  return request('/api/auth/password/reset', {
+    method: 'POST',
+    body: { email: email.trim().toLowerCase(), code, newPassword },
+  });
+}
+
+export function requestAccountRecovery(
+  name: string,
+  email: string,
+  howToReach: string
+): Promise<ApiResult<{ ok: true }>> {
+  return request('/api/auth/recovery/request', {
+    method: 'POST',
+    body: {
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      howToReach: howToReach.trim(),
+    },
+  });
+}
+
+export function redeemRecoveryCode(
+  email: string,
+  code: string,
+  newPassword: string
+): Promise<ApiResult<void>> {
+  return request('/api/auth/recovery/redeem', {
+    method: 'POST',
+    body: { email: email.trim().toLowerCase(), code, newPassword },
+  });
+}

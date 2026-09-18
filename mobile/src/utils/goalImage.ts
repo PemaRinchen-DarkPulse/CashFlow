@@ -70,3 +70,29 @@ export function pickAvatarImage(): Promise<PickResult> {
 export function pickCoverImage(): Promise<PickResult> {
   return pickImage({ aspect: [16, 9], namePrefix: 'cover' });
 }
+
+/** A screenshot for feedback — no crop, the whole frame is the point. */
+export async function pickScreenshot(): Promise<PickResult> {
+  try {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) return { ok: false, reason: 'denied' };
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: QUALITY,
+    });
+    if (result.canceled || !result.assets?.length) return { ok: false, reason: 'cancelled' };
+
+    const asset = result.assets[0];
+    return {
+      ok: true,
+      image: {
+        uri: asset.uri,
+        name: asset.fileName || `feedback-${Date.now()}.jpg`,
+        type: asset.mimeType || 'image/jpeg',
+      },
+    };
+  } catch {
+    return { ok: false, reason: 'failed' };
+  }
+}

@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { type Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -68,25 +68,12 @@ export default function ProfileScreen() {
     preferencesError,
     refreshPreferences,
   } = useFinance();
-  const {
-    biometrics,
-    biometricEnabled,
-    enableBiometrics,
-    disableBiometrics,
-    signOut,
-    token,
-    replaceAccount,
-    changePassword,
-    closeAccount,
-  } = useAuth();
+  const { signOut, token, replaceAccount, changePassword, closeAccount } = useAuth();
   const { showToast } = useToast();
-  const { profile, accounts, transactions, settings, rewards } = state;
+  const { profile, accounts, transactions, settings } = state;
   const currency = profile.currency;
   const hidden = settings.hideBalance;
 
-  const [confirming, setConfirming] = useState(false);
-  const [biometricPassword, setBiometricPassword] = useState('');
-  const [enabling, setEnabling] = useState(false);
   const [addingAccount, setAddingAccount] = useState(false);
   const [savingAccount, setSavingAccount] = useState(false);
   const [newAccountName, setNewAccountName] = useState('');
@@ -127,7 +114,7 @@ export default function ProfileScreen() {
     [deletingAccount, transactions]
   );
 
-  const handleSetting = async (key: 'hideBalance' | 'budgetAlerts' | 'goalReminders' | 'weeklyDigest', value: boolean) => {
+  const handleSetting = async (key: keyof typeof settings, value: boolean) => {
     const result = await updateSetting(key, value);
     if (!result.ok) showToast(result.message);
   };
@@ -249,38 +236,8 @@ export default function ProfileScreen() {
       return;
     }
     // The session is already gone — this screen is unmounting. Clear leftover
-    // local rewards so the next person on this phone does not inherit them.
+    // local notifications so the next person on this phone does not inherit them.
     resetData();
-  };
-
-  const handleBiometricToggle = async (value: boolean) => {
-    if (!value) {
-      await disableBiometrics();
-      showToast('Biometric sign-in is off', 'success');
-      return;
-    }
-    if (!biometrics.enrolled) {
-      showToast('No biometrics enrolled on this device');
-      return;
-    }
-    // Signing in with a fingerprint means unlocking a stored password, so
-    // there has to be one to store — and the account has to be asked for it.
-    setBiometricPassword('');
-    setConfirming(true);
-  };
-
-  const confirmBiometrics = async () => {
-    if (enabling) return;
-    setEnabling(true);
-    const result = await enableBiometrics(biometricPassword);
-    setEnabling(false);
-    if (!result.ok) {
-      if (result.message) showToast(result.message);
-      return;
-    }
-    setConfirming(false);
-    setBiometricPassword('');
-    showToast(`${biometrics.label} sign-in is on`, 'success');
   };
 
   const openPhoto = (slot: PhotoSlot) => {
@@ -426,12 +383,6 @@ export default function ProfileScreen() {
             <AppText variant="body" color={colors.textMuted} center numberOfLines={1}>
               {profile.email}
             </AppText>
-            <View style={styles.tier}>
-              <Ionicons name="sparkles" size={12} color={colors.primary} />
-              <AppText variant="caption" color={colors.primary}>
-                {rewards.points.toLocaleString()} points
-              </AppText>
-            </View>
           </View>
         </View>
 
@@ -524,11 +475,10 @@ export default function ProfileScreen() {
               defaults as if they were this user's, then flipping them when the
               real set arrives, is the half-loaded card all over again —
               skeleton, error, or the finished switches, never a guess.
-              Biometrics stay on this device (the hardware is here) so that row
-              is not gated with them.
             */}
             {preferencesLoading ? (
               <>
+                <SkeletonRow lead={36} />
                 <SkeletonRow lead={36} />
                 <SkeletonRow lead={36} />
               </>
@@ -558,21 +508,16 @@ export default function ProfileScreen() {
                   trailingText={currency}
                   onPress={() => setPickingCurrency(true)}
                 />
+                <View style={styles.divider} />
+                <SettingRow
+                  icon="analytics-outline"
+                  label="Usage analytics"
+                  description="Coarse events only — never amounts, categories, or balances"
+                  value={settings.analyticsOptIn}
+                  onValueChange={(value) => handleSetting('analyticsOptIn', value)}
+                />
               </>
             )}
-            <View style={styles.divider} />
-            <SettingRow
-              icon="finger-print"
-              label={`${biometrics.label} sign-in`}
-              description={
-                biometrics.enrolled
-                  ? `Unlock CashFlow with ${biometrics.label} instead of your password`
-                  : 'No biometrics are enrolled on this device'
-              }
-              accent="#A78BFA"
-              value={biometricEnabled}
-              onValueChange={handleBiometricToggle}
-            />
           </Card>
         </View>
 
@@ -580,10 +525,17 @@ export default function ProfileScreen() {
           <SectionHeader title="More" />
           <Card style={styles.listCard}>
             <SettingRow
-              icon="trophy"
-              label="Rewards & badges"
-              trailingText={`${rewards.points.toLocaleString()} pts`}
-              onPress={() => router.push('/rewards')}
+              icon="chatbubble-ellipses-outline"
+              label="Send feedback"
+              description="A bug, a thought, or something that felt off"
+              onPress={() => router.push('/send-feedback' as Href)}
+            />
+            <View style={styles.divider} />
+            <SettingRow
+              icon="download-outline"
+              label="Export my data"
+              description="CSV or JSON — the file is not encrypted"
+              onPress={() => router.push('/export-data' as Href)}
             />
             <View style={styles.divider} />
             <SettingRow
@@ -623,7 +575,7 @@ export default function ProfileScreen() {
             <SettingRow
               icon="log-out-outline"
               label="Sign out"
-              description="You will need your password or biometrics to get back in"
+              description="You will need your password to get back in"
               destructive
               // Straight out, with nothing to confirm. Signing out destroys no
               // data and is undone by signing back in, so a prompt was only
@@ -648,15 +600,16 @@ export default function ProfileScreen() {
           <View style={styles.footerBadge}>
             <Ionicons name="shield-checkmark" size={13} color={colors.primary} />
             <AppText variant="caption" color={colors.textSecondary}>
-              Ledger and photos stay on your account.
+              Your ledger lives on your account, not as a readable file on this
+              phone.
             </AppText>
           </View>
           <AppText variant="caption" color={colors.textMuted} center style={styles.footerCopy}>
-            Face ID and fingerprint never leave this phone. CashFlow never asks
-            for a card or account number.
+            CashFlow never asks for a card or account number. An export you
+            share is not encrypted — treat it like a bank statement.
           </AppText>
           <AppText variant="caption" color={colors.textMuted}>
-            CashFlow · v1.0.0 · Made by Pema Rinchen
+            CashFlow · v2.0.0 · Made by Pema Rinchen
           </AppText>
         </View>
         </View>
@@ -707,50 +660,6 @@ export default function ProfileScreen() {
         onConfirm={handleDeleteAccount}
         onCancel={() => setDeletingAccount(null)}
       />
-
-      <Modal
-        visible={confirming}
-        transparent
-        animationType="none"
-        onRequestClose={() => setConfirming(false)}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.sheetBackdrop}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setConfirming(false)} />
-          <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.xl }]}>
-            <View style={styles.grabber} />
-            <AppText variant="h2">Turn on {biometrics.label}</AppText>
-            <AppText variant="caption" color={colors.textMuted}>
-              Confirm your password once. It is kept in this device&apos;s secure storage so your{' '}
-              {biometrics.label.toLowerCase()} can sign you in, and never leaves the phone.
-            </AppText>
-
-            <View style={styles.field}>
-              <AppText variant="label" color={colors.textMuted}>
-                Password
-              </AppText>
-              <TextInput
-                value={biometricPassword}
-                onChangeText={setBiometricPassword}
-                placeholder="Your password"
-                placeholderTextColor={colors.textMuted}
-                style={styles.input}
-                secureTextEntry
-                autoCapitalize="none"
-                autoFocus
-                onSubmitEditing={confirmBiometrics}
-              />
-            </View>
-
-            <Button
-              label={`Turn on ${biometrics.label}`}
-              onPress={confirmBiometrics}
-              disabled={!biometricPassword}
-              loading={enabling}
-            />
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
 
       <Modal
         visible={addingAccount}
@@ -1059,13 +968,13 @@ const styles = StyleSheet.create({
     paddingBottom: AVATAR_OUTER / 2 + spacing.xxxl,
   },
   heroBackdrop: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     overflow: 'hidden',
     zIndex: 0,
     elevation: 0,
   },
   heroCover: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     zIndex: 0,
   },
   heroBlob: {
@@ -1174,12 +1083,6 @@ const styles = StyleSheet.create({
   },
   currencyRowSelected: {
     borderColor: colors.primary,
-  },
-  tier: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 6,
   },
   body: {
     paddingHorizontal: spacing.xl,

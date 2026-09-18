@@ -62,7 +62,7 @@ function GoalThumbnail({ goal }: { goal: Goal }) {
           width={TILE}
           height={TILE}
           radius={radius.sm}
-          style={StyleSheet.absoluteFillObject}
+          style={StyleSheet.absoluteFill}
         />
       )}
       <Image

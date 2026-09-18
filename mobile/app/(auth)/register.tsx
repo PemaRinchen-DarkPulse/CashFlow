@@ -1,5 +1,4 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -171,15 +170,10 @@ export default function RegisterScreen() {
           },
         ]}>
         <View style={styles.hero}>
-          <View style={styles.logoRing}>
-            <Image
-              source={require('@/assets/images/icon.png')}
-              style={styles.logo}
-              contentFit="cover"
-            />
-          </View>
-          <AppText variant="h1">{title}</AppText>
-          <AppText variant="body" color={colors.textSecondary}>
+          <AppText variant="h1" center>
+            {title}
+          </AppText>
+          <AppText variant="body" color={colors.textSecondary} center>
             {subtitle}
           </AppText>
           {step === 'code' ? (
@@ -339,22 +333,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
-  logoRing: {
-    width: 80,
-    height: 80,
-    borderRadius: radius.pill,
-    backgroundColor: colors.card,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.md,
-    overflow: 'hidden',
-  },
-  logo: {
-    width: '100%',
-    height: '100%',
-  },
   emailChip: {
-    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,

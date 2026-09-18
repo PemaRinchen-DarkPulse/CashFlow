@@ -60,7 +60,7 @@ export default function HomeScreen() {
     refreshBudgets,
   } = useFinance();
   const { showToast } = useToast();
-  const { profile, transactions, categories, budgets, goals, settings, rewards } = state;
+  const { profile, transactions, categories, budgets, goals, settings } = state;
   const currency = profile.currency;
   const hidden = settings.hideBalance;
 
@@ -439,25 +439,20 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
-        {/* Rewards */}
         <View style={styles.section}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push('/rewards')}
-            style={({ pressed }) => [styles.rewards, pressed && { opacity: 0.85 }]}>
+          <View style={styles.streak}>
             <View style={styles.flameWrap}>
               <Ionicons name="flame" size={20} color={colors.primary} />
             </View>
-            <View style={styles.rewardsText}>
+            <View style={styles.streakText}>
               <AppText variant="h3">
                 {streak > 0 ? `${streak}-day tracking streak` : 'Start a tracking streak'}
               </AppText>
               <AppText variant="caption" color={colors.textMuted}>
-                {rewards.points.toLocaleString()} points earned · keep it going
+                Log a transaction today to keep it going
               </AppText>
             </View>
-            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-          </Pressable>
+          </View>
         </View>
       </ScrollView>
     </ScreenBackground>
@@ -547,7 +542,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.border,
     marginLeft: 56,
   },
-  rewards: {
+  streak: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
@@ -565,7 +560,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  rewardsText: {
+  streakText: {
     flex: 1,
     gap: 2,
   },

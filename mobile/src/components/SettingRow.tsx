@@ -47,7 +47,7 @@ export function SettingRow({
           {label}
         </AppText>
         {description ? (
-          <AppText variant="caption" color={colors.textMuted} numberOfLines={2}>
+          <AppText variant="caption" color={colors.textMuted} numberOfLines={3}>
             {description}
           </AppText>
         ) : null}

@@ -28,13 +28,56 @@ import { Segmented } from '@/src/components/Segmented';
 import { useToast } from '@/src/components/Toast';
 import { useFinance } from '@/src/store/FinanceContext';
 import { colors, font, radius, spacing } from '@/src/theme';
-import type { Debt, Goal } from '@/src/types';
+import type { Account, Debt, Goal } from '@/src/types';
 import { goalProgress, outstandingOf } from '@/src/utils/analytics';
-import { formatCurrency, sanitizeAmountInput } from '@/src/utils/format';
+import { formatCurrency, maskAmount, sanitizeAmountInput } from '@/src/utils/format';
 
 type Tab = 'goals' | 'debts';
 
 const TABS: Tab[] = ['goals', 'debts'];
+
+function AccountPicker({
+  accounts,
+  selectedId,
+  label,
+  onSelect,
+}: {
+  accounts: Account[];
+  selectedId: string;
+  label: string;
+  onSelect: (id: string) => void;
+}) {
+  if (accounts.length === 0) return null;
+  return (
+    <View style={styles.accountBlock}>
+      <AppText variant="label" color={colors.textMuted}>
+        {label}
+      </AppText>
+      <View style={styles.accountRow}>
+        {accounts.map((account) => {
+          const selected = account.id === selectedId;
+          return (
+            <Pressable
+              key={account.id}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              onPress={() => onSelect(account.id)}
+              style={[styles.account, selected && styles.accountSelected]}>
+              <Ionicons
+                name={account.icon}
+                size={15}
+                color={selected ? colors.primary : colors.textMuted}
+              />
+              <AppText variant="label" color={selected ? colors.text : colors.textSecondary}>
+                {account.name}
+              </AppText>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
 
 export default function PlanScreen() {
   const router = useRouter();
@@ -47,7 +90,6 @@ export default function PlanScreen() {
     deleteDebt,
     debts: debtTotals,
     netWorth,
-    totalBalance,
     goalsLoading,
     goalsError,
     refreshGoals,
@@ -57,8 +99,9 @@ export default function PlanScreen() {
   } =
     useFinance();
   const { showToast } = useToast();
-  const { goals, debts, profile, rewards, accounts } = state;
+  const { goals, debts, profile, accounts, settings } = state;
   const currency = profile.currency;
+  const hidden = settings.hideBalance;
 
   const [tab, setTab] = useState<Tab>(
     TABS.includes(params.tab as Tab) ? (params.tab as Tab) : 'goals'
@@ -70,6 +113,7 @@ export default function PlanScreen() {
   const [recordingRepayment, setRecordingRepayment] = useState(false);
   const [deletingDebt, setDeletingDebt] = useState<Debt | null>(null);
   const [removingDebt, setRemovingDebt] = useState(false);
+  const [sourceAccountId, setSourceAccountId] = useState('');
 
   // Deep links from Home carry the tab to open.
   useEffect(() => {
@@ -82,6 +126,19 @@ export default function PlanScreen() {
     return { target, saved, progress: target === 0 ? 0 : (saved / target) * 100 };
   }, [goals]);
 
+  const sourceAccount = accounts.find((item) => item.id === sourceAccountId) ?? accounts[0];
+  const sourceAvailable = sourceAccount?.balance ?? 0;
+  const sourceAvailableLabel = formatCurrency(sourceAvailable, currency);
+
+  useEffect(() => {
+    if (accounts.length === 0) {
+      setSourceAccountId('');
+      return;
+    }
+    if (accounts.some((item) => item.id === sourceAccountId)) return;
+    setSourceAccountId(accounts[0].id);
+  }, [accounts, sourceAccountId]);
+
   const closeContribution = () => {
     setContributing(null);
     setContribution('');
@@ -89,15 +146,18 @@ export default function PlanScreen() {
 
   const submitContribution = () => {
     const amount = Number(contribution);
-    if (!contributing || !Number.isFinite(amount) || amount <= 0) return;
-    contributeToGoal(contributing.id, amount);
+    if (!contributing || !sourceAccount || !Number.isFinite(amount) || amount <= 0) return;
+    contributeToGoal(contributing.id, amount, sourceAccount.id);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     closeContribution();
   };
 
   const contributionAmount = Number(contribution);
   const contributionValid =
-    Number.isFinite(contributionAmount) && contributionAmount > 0 && contributionAmount <= totalBalance;
+    !!sourceAccount &&
+    Number.isFinite(contributionAmount) &&
+    contributionAmount > 0 &&
+    contributionAmount <= sourceAvailable;
 
   /** Open debts first, most recent first; settled ones drop to the bottom. */
   const sortedDebts = useMemo(
@@ -126,7 +186,7 @@ export default function PlanScreen() {
     if (!repaying || recordingRepayment || !Number.isFinite(amount) || amount <= 0) return;
 
     setRecordingRepayment(true);
-    const result = await repayDebt(repaying.id, amount);
+    const result = await repayDebt(repaying.id, amount, sourceAccount?.id);
     setRecordingRepayment(false);
 
     if (!result.ok) {
@@ -152,11 +212,12 @@ export default function PlanScreen() {
   const repayOutstanding = repaying ? outstandingOf(repaying) : 0;
   const repaymentAmount = Number(repayment);
   const repaymentValid =
+    !!sourceAccount &&
     Number.isFinite(repaymentAmount) &&
     repaymentAmount > 0 &&
     repaymentAmount <= repayOutstanding &&
-    // Paying someone back needs the cash on hand; being paid back does not.
-    (repaying?.direction === 'lent' || repaymentAmount <= totalBalance);
+    // Paying someone back needs the cash in that account; being paid back does not.
+    (repaying?.direction === 'lent' || repaymentAmount <= sourceAvailable);
 
   return (
     <ScreenBackground>
@@ -274,7 +335,14 @@ export default function PlanScreen() {
                       key={debt.id}
                       debt={debt}
                       currency={currency}
-                      onRepay={() => setRepaying(debt)}
+                      onRepay={() => {
+                        setSourceAccountId(
+                          accounts.some((item) => item.id === debt.accountId)
+                            ? debt.accountId
+                            : accounts[0]?.id ?? ''
+                        );
+                        setRepaying(debt);
+                      }}
                       onEdit={() =>
                         router.push({ pathname: '/edit-debt', params: { id: debt.id } })
                       }
@@ -353,7 +421,10 @@ export default function PlanScreen() {
                         key={goal.id}
                         goal={goal}
                         currency={currency}
-                        onAddFunds={() => setContributing(goal)}
+                        onAddFunds={() => {
+                          setSourceAccountId(accounts[0]?.id ?? '');
+                          setContributing(goal);
+                        }}
                       />
                     ))}
                 </View>
@@ -361,25 +432,6 @@ export default function PlanScreen() {
             </View>
           </>
         )}
-
-        <View>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push('/rewards')}
-            style={({ pressed }) => [styles.rewards, pressed && { opacity: 0.85 }]}>
-            <View style={styles.trophy}>
-              <Ionicons name="trophy" size={19} color={colors.primary} />
-            </View>
-            <View style={styles.rewardsText}>
-              <AppText variant="h3">Rewards</AppText>
-              <AppText variant="caption" color={colors.textMuted}>
-                {rewards.points.toLocaleString()} points ·{' '}
-                {rewards.badges.filter((badge) => badge.earned).length}/{rewards.badges.length} badges
-              </AppText>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-          </Pressable>
-        </View>
       </ScrollView>
 
       <ConfirmDialog
@@ -420,6 +472,13 @@ export default function PlanScreen() {
             <AppText variant="caption" color={colors.textMuted}>
               {formatCurrency(repayOutstanding, currency)} still outstanding
             </AppText>
+
+            <AccountPicker
+              accounts={accounts}
+              selectedId={sourceAccount?.id ?? ''}
+              label={repaying?.direction === 'borrowed' ? 'Pay from' : 'Receive into'}
+              onSelect={setSourceAccountId}
+            />
 
             <View style={styles.amountInputRow}>
               <AppText style={styles.currency}>{currency}</AppText>
@@ -473,7 +532,7 @@ export default function PlanScreen() {
               <AppText variant="caption" color={colors.expense} center>
                 {repaymentAmount > repayOutstanding
                   ? 'That is more than is outstanding.'
-                  : 'Not enough in your balance to pay that back.'}
+                  : 'Not enough in that account to pay that back.'}
               </AppText>
             ) : null}
           </View>
@@ -496,8 +555,17 @@ export default function PlanScreen() {
             <AppText variant="caption" color={colors.textMuted}>
               {accounts.length === 0
                 ? 'Add an account in your profile first — a contribution moves money out of one.'
-                : `Moves money from ${accounts[0].name} into Savings. Available: ${formatCurrency(totalBalance, currency)}`}
+                : `Takes money from ${sourceAccount?.name ?? 'your account'}. Available: ${
+                    hidden ? maskAmount(sourceAvailableLabel) : sourceAvailableLabel
+                  }`}
             </AppText>
+
+            <AccountPicker
+              accounts={accounts}
+              selectedId={sourceAccount?.id ?? ''}
+              label="From account"
+              onSelect={setSourceAccountId}
+            />
 
             <View style={styles.amountInputRow}>
               <AppText style={styles.currency}>{currency}</AppText>
@@ -534,7 +602,7 @@ export default function PlanScreen() {
             />
             {contribution && !contributionValid ? (
               <AppText variant="caption" color={colors.expense} center>
-                Enter an amount up to your available balance.
+                Enter an amount up to what that account holds.
               </AppText>
             ) : null}
           </View>
@@ -633,28 +701,6 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
-  rewards: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    backgroundColor: colors.card,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.primaryEdge,
-    padding: spacing.lg,
-  },
-  trophy: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.sm,
-    backgroundColor: colors.primarySoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rewardsText: {
-    flex: 1,
-    gap: 2,
-  },
   sheetBackdrop: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -712,5 +758,28 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  accountBlock: {
+    gap: spacing.sm,
+  },
+  accountRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  account: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 38,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  accountSelected: {
+    borderColor: colors.primaryEdge,
+    backgroundColor: colors.primarySoft,
   },
 });

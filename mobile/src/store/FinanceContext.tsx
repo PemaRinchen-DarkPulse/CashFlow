@@ -62,6 +62,7 @@ import {
   type DebtSummary,
 } from '@/src/utils/analytics';
 import { endOfMonth, startOfMonth } from '@/src/utils/date';
+import { setAnalyticsOptIn, track } from '@/src/utils/telemetry';
 import {
   createServerGoal,
   deleteServerGoal,
@@ -81,11 +82,6 @@ import {
  */
 const EXPENSE_LIST_LIMIT = 2000;
 const INCOME_LIST_LIMIT = 2000;
-
-/** Points awarded for healthy habits. */
-const POINTS_PER_LOG = 5;
-const POINTS_PER_CONTRIBUTION = 25;
-const POINTS_PER_REPAYMENT = 15;
 
 /**
  * How long the goal list waits on its pictures before giving up on them.
@@ -139,11 +135,11 @@ type Action =
   | { type: 'deleteBudget'; id: string }
   | { type: 'addGoal'; goal: Goal }
   | { type: 'addDebt'; debt: Debt }
-  | { type: 'repayDebt'; id: string; amount: number }
+  | { type: 'repayDebt'; id: string; amount: number; accountId?: string }
   | { type: 'deleteDebt'; id: string }
   | { type: 'setDebts'; debts: Debt[] }
   | { type: 'replaceDebt'; debt: Debt }
-  | { type: 'contributeToGoal'; id: string; amount: number }
+  | { type: 'contributeToGoal'; id: string; amount: number; accountId: string }
   | { type: 'deleteGoal'; id: string }
   | { type: 'addAccount'; account: Account }
   | { type: 'replaceAccount'; account: Account }
@@ -175,10 +171,6 @@ function adjustAccount(state: FinanceState, accountId: string, delta: number) {
   return adjustBalance(state.accounts, accountId, delta);
 }
 
-function withPoints(state: FinanceState, points: number): FinanceState['rewards'] {
-  return { ...state.rewards, points: state.rewards.points + points };
-}
-
 function reducer(state: FinanceState, action: Action): FinanceState {
   switch (action.type) {
     case 'hydrate':
@@ -188,14 +180,13 @@ function reducer(state: FinanceState, action: Action): FinanceState {
     case 'addTransaction': {
       const { transaction } = action;
       const delta = transaction.kind === 'income' ? transaction.amount : -transaction.amount;
-      const next: FinanceState = {
+      return {
         ...state,
         transactions: [transaction, ...state.transactions].sort(
           (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
         ),
         accounts: adjustAccount(state, transaction.accountId, delta),
       };
-      return { ...next, rewards: withPoints(next, POINTS_PER_LOG) };
     }
 
     case 'deleteTransaction': {
@@ -263,29 +254,19 @@ function reducer(state: FinanceState, action: Action): FinanceState {
     case 'contributeToGoal': {
       const goal = state.goals.find((item) => item.id === action.id);
       if (!goal) return state;
-      // A contribution is a transfer, not spending: it moves cash from the
-      // everyday account into savings, so it never shows up as an expense.
-      const everyday = state.accounts[0];
-      // Nothing to move it out of. The screens block this, so reaching here
-      // means the account went away mid-edit.
-      if (!everyday) return state;
-      const savings = state.accounts.find((item) => item.id === 'acc-savings') ?? everyday;
-      let accounts = adjustAccount(state, everyday.id, -action.amount);
-      accounts = accounts.map((account) =>
-        account.id === savings.id && savings.id !== everyday.id
-          ? { ...account, balance: Math.round((account.balance + action.amount) * 100) / 100 }
-          : account
-      );
-      const next: FinanceState = {
+      // A contribution is a transfer, not spending: cash leaves the account
+      // they picked, and the goal's `saved` rises. It never shows as an expense.
+      const source = state.accounts.find((item) => item.id === action.accountId);
+      if (!source) return state;
+      return {
         ...state,
-        accounts,
+        accounts: adjustAccount(state, source.id, -action.amount),
         goals: state.goals.map((item) =>
           item.id === action.id
             ? { ...item, saved: Math.min(item.saved + action.amount, item.target) }
             : item
         ),
       };
-      return { ...next, rewards: withPoints(next, POINTS_PER_CONTRIBUTION) };
     }
 
     case 'deleteGoal':
@@ -308,17 +289,19 @@ function reducer(state: FinanceState, action: Action): FinanceState {
       const amount = Math.min(action.amount, outstandingOf(debt));
       if (amount <= 0) return state;
       // Paying a friend back moves cash out; being paid back moves it in.
+      // The account they pick on Plan is the one that moves — not always the
+      // one the debt was first booked against.
+      const accountId = action.accountId ?? debt.accountId;
       const delta = debt.direction === 'borrowed' ? -amount : amount;
-      const next: FinanceState = {
+      return {
         ...state,
         debts: state.debts.map((item) =>
           item.id === debt.id
             ? { ...item, repaid: Math.round((item.repaid + amount) * 100) / 100 }
             : item
         ),
-        accounts: adjustAccount(state, debt.accountId, delta),
+        accounts: adjustAccount(state, accountId, delta),
       };
-      return { ...next, rewards: withPoints(next, POINTS_PER_REPAYMENT) };
     }
 
     case 'deleteDebt': {
@@ -492,7 +475,7 @@ type FinanceContextValue = {
     input: Omit<Goal, 'id' | 'image'>,
     image?: GoalImageUpload | null
   ) => Promise<MutationResult>;
-  contributeToGoal: (id: string, amount: number) => void;
+  contributeToGoal: (id: string, amount: number, accountId: string) => void;
   /** Removed from the server first, so a refused delete leaves the list intact. */
   deleteGoal: (id: string) => Promise<MutationResult>;
   /** The goal list is unknown until the server answers — not the same as empty. */
@@ -516,7 +499,7 @@ type FinanceContextValue = {
   /** Correct a record. Every field is optional; omitted ones are left alone. */
   updateDebt: (id: string, input: DebtEdit) => Promise<MutationResult>;
   /** Recorded on the server first, so a refused write leaves the debt as it was. */
-  repayDebt: (id: string, amount: number) => Promise<MutationResult>;
+  repayDebt: (id: string, amount: number, accountId?: string) => Promise<MutationResult>;
   /** Removed from the server first, so a refused delete leaves the list intact. */
   deleteDebt: (id: string) => Promise<MutationResult>;
   /** The debt list is unknown until the server answers — not the same as empty. */
@@ -620,6 +603,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
    */
   const transactionsRef = useRef(state.transactions);
   transactionsRef.current = state.transactions;
+
+  useEffect(() => {
+    setAnalyticsOptIn(state.settings.analyticsOptIn).catch(() => {});
+  }, [state.settings.analyticsOptIn]);
 
   useEffect(() => {
     let active = true;
@@ -1123,6 +1110,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           if (!res.ok) return { ok: false, message: res.message };
 
           dispatch({ type: 'addTransaction', transaction: res.data.expense });
+          track('transaction_added');
           return { ok: true };
         }
 
@@ -1144,6 +1132,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
         dispatch({ type: 'addTransaction', transaction: res.data.income });
         setIncomeRefresh((n) => n + 1);
+        track('transaction_added');
         return { ok: true };
       },
 
@@ -1158,6 +1147,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           if (!res.ok) return { ok: false, message: res.message };
 
           dispatch({ type: 'deleteTransaction', id });
+          track('transaction_deleted');
           return { ok: true };
         }
 
@@ -1168,6 +1158,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
         dispatch({ type: 'deleteTransaction', id });
         setIncomeRefresh((n) => n + 1);
+        track('transaction_deleted');
         return { ok: true };
       },
       /**
@@ -1187,6 +1178,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           if (!res.ok) return { ok: false, message: res.message };
 
           dispatch({ type: 'replaceBudget', budget: res.data.budget });
+          track('budget_saved');
           return { ok: true };
         }
 
@@ -1198,6 +1190,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         if (!res.ok) return { ok: false, message: res.message };
 
         dispatch({ type: 'replaceBudget', budget: res.data.budget });
+        track('budget_saved');
         return { ok: true };
       },
 
@@ -1242,6 +1235,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         await warmGoalImages([res.data.goal]);
 
         dispatch({ type: 'addGoal', goal: res.data.goal });
+        track('goal_created');
         return { ok: true };
       },
 
@@ -1251,8 +1245,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
        * user sees change, and the account balances it touches are pushed by
        * their own sync above.
        */
-      contributeToGoal: (id, amount) => {
-        dispatch({ type: 'contributeToGoal', id, amount });
+      contributeToGoal: (id, amount, accountId) => {
+        dispatch({ type: 'contributeToGoal', id, amount, accountId });
 
         if (!token) return;
         const goal = state.goals.find((item) => item.id === id);
@@ -1346,6 +1340,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         if (!res.ok) return { ok: false, message: res.message };
 
         dispatch({ type: 'addDebt', debt: res.data.debt });
+        track('debt_created');
         return { ok: true };
       },
 
@@ -1366,7 +1361,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         return { ok: true };
       },
 
-      repayDebt: async (id, amount) => {
+      repayDebt: async (id, amount, accountId) => {
         if (!token) return { ok: false, message: 'Sign in to record a repayment' };
 
         const debt = state.debts.find((item) => item.id === id);
@@ -1379,7 +1374,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         const res = await updateServerDebt(token, id, { repaid });
         if (!res.ok) return { ok: false, message: res.message };
 
-        dispatch({ type: 'repayDebt', id, amount });
+        dispatch({ type: 'repayDebt', id, amount, accountId: accountId ?? debt.accountId });
+        track('debt_repaid');
         return { ok: true };
       },
 

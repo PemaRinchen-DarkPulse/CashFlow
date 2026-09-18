@@ -2,23 +2,13 @@
   "expo": {
     "name": "CashFlow",
     "slug": "cashflow",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "cashflow",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#05090B",
     "primaryColor": "#1DD75B",
-    "newArchEnabled": true,
-    "splash": {
-      "image": "./assets/images/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#05090B"
-    },
-    "androidNavigationBar": {
-      "barStyle": "light-content",
-      "backgroundColor": "#05090B"
-    },
     "ios": {
       "supportsTablet": true
     },
@@ -28,7 +18,6 @@
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
       "package": "com.pemarinchen12.cashflow",
       "softwareKeyboardLayoutMode": "pan"
@@ -62,9 +51,21 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow CashFlow to use your photos for your profile and for pictures of what you are saving for.",
+          "photosPermission": "Allow CashFlow to use your photos for your profile, savings goals, and feedback screenshots.",
           "cameraPermission": false,
           "microphonePermission": false
+        }
+      ],
+      "@react-native-firebase/app",
+      "@react-native-firebase/crashlytics",
+      "@react-native-firebase/analytics",
+      "expo-image",
+      "expo-sharing",
+      "expo-status-bar",
+      [
+        "expo-navigation-bar",
+        {
+          "style": "light"
         }
       ]
     ],

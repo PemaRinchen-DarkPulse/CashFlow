@@ -1,6 +1,6 @@
 # CashFlow mobile
 
-Expo (SDK 54) + React Native + TypeScript phone app. It is the client for the [CashFlow API](../server/README.md).
+Expo (SDK 57) + React Native + TypeScript phone app. It is the client for the [CashFlow API](../server/README.md).
 
 What the product is for, and why it exists: [root README](../README.md).
 
@@ -14,10 +14,10 @@ What the product is for, and why it exists: [root README](../README.md).
 | **Activity** | Full ledger by day, with search and income / expense / category filters |
 | **Analytics** | Week / month / year spending, breakdown, savings rate, insights |
 | **Plan** | Monthly budgets, savings goals, debts with friends |
-| **Profile** | Accounts, photos, currency, hide balances, password, delete account |
+| **Profile** | Accounts, photos, currency, hide balances, analytics opt-in, feedback, export, password, delete account |
 | **About** | Who made the app |
 
-Also: add/edit transaction, transaction detail, new goal, edit budget, add/edit debt, rewards, notifications.
+Also: add/edit transaction, transaction detail, new goal, edit budget, add/edit debt, notifications, send feedback, export.
 
 ## Which server it uses
 
@@ -66,14 +66,18 @@ Profiles in `eas.json`:
 | `production` | Store build → Vercel |
 | `development` | Dev client; after install, `npm start` still uses the local API |
 
+## Crash reporting
+
+Crashes upload through Firebase Crashlytics on an EAS/dev-client build, never inside Expo Go. Create a Firebase Android app for `com.pemarinchen12.cashflow`, drop `google-services.json` in `mobile/`, and rebuild the preview APK. Analytics events stay off until the person opts in on Profile, and never carry amounts or category names.
+
 ## Layout
 
 ```
 mobile/
 ├── app/                   expo-router (a file is a screen)
-│   ├── (auth)/            login, register
+│   ├── (auth)/            login, register, forgot-password, recovery
 │   ├── (tabs)/            Home, Activity, Analytics, Plan, Profile
-│   └── *.tsx              add-transaction, goals, debts, rewards, about, …
+│   └── *.tsx              add-transaction, goals, debts, feedback, export, about, …
 ├── src/
 │   ├── api/               one module per server resource + client.ts
 │   ├── components/        shared UI

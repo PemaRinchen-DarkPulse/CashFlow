@@ -1,6 +1,4 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { Image } from 'expo-image';
-import { useRouter } from 'expo-router';
+import { type Href, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View, type TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,14 +10,13 @@ import { ScreenBackground } from '@/src/components/ScreenBackground';
 import { TextField } from '@/src/components/TextField';
 import { useToast } from '@/src/components/Toast';
 import { useAuth } from '@/src/store/AuthContext';
-import { colors, font, radius, spacing } from '@/src/theme';
+import { colors, font, spacing } from '@/src/theme';
 
 export default function LoginScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { showToast } = useToast();
-  const { savedEmail, biometrics, biometricEnabled, signIn, signInWithBiometrics, forgetDevice } =
-    useAuth();
+  const { savedEmail, signIn, forgetDevice } = useAuth();
   // Somebody has signed in on this device before, so the copy can greet them
   // back rather than pitch the app.
   const hasAccount = !!savedEmail;
@@ -52,13 +49,6 @@ export default function LoginScreen() {
     // A success unmounts this screen: the root layout swaps in the tabs.
   };
 
-
-  const handleBiometricSignIn = async () => {
-    if (busy) return;
-    const result = await signInWithBiometrics();
-    if (!result.ok && result.message) showToast(result.message);
-  };
-
   const handleForget = async () => {
     setForgetting(false);
     await forgetDevice();
@@ -86,13 +76,6 @@ export default function LoginScreen() {
           },
         ]}>
         <View style={styles.hero}>
-          <View style={styles.logoRing}>
-            <Image
-              source={require('@/assets/images/icon.png')}
-              style={styles.logo}
-              contentFit="cover"
-            />
-          </View>
           <AppText variant="display" center>
             Welcome back
           </AppText>
@@ -127,7 +110,7 @@ export default function LoginScreen() {
             accessory={
               <Pressable
                 accessibilityRole="button"
-                onPress={() => setForgetting(true)}
+                onPress={() => router.push('/forgot-password' as Href)}
                 hitSlop={8}
                 style={({ pressed }) => pressed && { opacity: 0.6 }}>
                 <AppText variant="label" color={colors.primary}>
@@ -154,54 +137,51 @@ export default function LoginScreen() {
           />
         </View>
 
-        {biometrics.enrolled && biometricEnabled ? (
-          <View style={styles.biometric}>
-            <View style={styles.dividerRow}>
-              <View style={styles.dividerLine} />
+        <View style={styles.footerCol}>
+          {hasAccount ? (
+            <View style={styles.footer}>
               <AppText variant="caption" color={colors.textMuted}>
-                or
+                Not your account?
               </AppText>
-              <View style={styles.dividerLine} />
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setForgetting(true)}
+                hitSlop={8}
+                style={({ pressed }) => pressed && { opacity: 0.6 }}>
+                <AppText style={styles.footerLink}>Clear this phone</AppText>
+              </Pressable>
             </View>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Scan your ${biometrics.label} to sign in`}
-              onPress={handleBiometricSignIn}
-              style={({ pressed }) => [styles.scan, pressed && styles.scanPressed]}>
-              <View style={styles.scanRing}>
-                <Ionicons
-                  name="finger-print"
-                  size={34}
-                  color={colors.info}
-                />
-              </View>
-              <AppText variant="caption" color={colors.textSecondary} center>
-                Tap to scan your {biometrics.label.toLowerCase()}
+          ) : (
+            <View style={styles.footer}>
+              <AppText variant="caption" color={colors.textMuted}>
+                New to CashFlow?
               </AppText>
-            </Pressable>
-          </View>
-        ) : null}
-
-        <View style={styles.footer}>
-          <AppText variant="caption" color={colors.textMuted}>
-            {hasAccount ? 'Not your account?' : 'New to CashFlow?'}
-          </AppText>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.push('/register')}
+                hitSlop={8}
+                style={({ pressed }) => pressed && { opacity: 0.6 }}>
+                <AppText style={styles.footerLink}>Create an account</AppText>
+              </Pressable>
+            </View>
+          )}
           <Pressable
             accessibilityRole="button"
-            onPress={() => router.push('/register')}
+            onPress={() => router.push('/recovery' as Href)}
             hitSlop={8}
             style={({ pressed }) => pressed && { opacity: 0.6 }}>
-            <AppText style={styles.footerLink}>Create an account</AppText>
+            <AppText variant="caption" color={colors.textMuted} center>
+              Can’t access your email?
+            </AppText>
           </Pressable>
         </View>
       </View>
 
       <ConfirmDialog
         visible={forgetting}
-        icon="key-outline"
-        title="Forgot your password?"
-        message="Resetting a password by email is not set up yet. What this can do is clear the saved sign-in on this phone, so you can sign in as someone else."
+        icon="phone-portrait-outline"
+        title="Use a different account?"
+        message="This clears the saved sign-in on this phone so you can sign in as someone else."
         detail="Your account and its data are untouched on the server."
         confirmLabel="Clear saved sign-in"
         cancelLabel="Cancel"
@@ -230,66 +210,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
-  logoRing: {
-    width: 80,
-    height: 80,
-    borderRadius: radius.pill,
-    backgroundColor: colors.card,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.md,
-    overflow: 'hidden',
-  },
-  logo: {
-    // The mark already carries its own padding inside a square canvas, so it
-    // fills the holder edge to edge — insetting it again leaves it a speck.
-    width: '100%',
-    height: '100%',
-  },
   form: {
     gap: spacing.lg,
-  },
-  biometric: {
-    gap: spacing.lg,
-  },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: colors.border,
-  },
-  scan: {
-    alignItems: 'center',
-    gap: spacing.md,
-    paddingHorizontal: spacing.xl,
-  },
-  scanPressed: {
-    opacity: 0.8,
-    transform: [{ scale: 0.96 }],
-  },
-  /** The soft halo bleeding out from the ring — the neon look. */
-  scanRing: {
-    width: 66,
-    height: 66,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: colors.info,
-  },
-  pressed: {
-    opacity: 0.85,
-    transform: [{ scale: 0.99 }],
   },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+  },
+  footerCol: {
+    alignItems: 'center',
+    gap: spacing.sm,
   },
   footerLink: {
     fontFamily: font.semibold,

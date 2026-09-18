@@ -4,7 +4,7 @@ import type { Settings } from '@/src/types';
 /**
  * How the account is set up, as the server holds it.
  *
- * The four toggles are the app's `Settings` exactly, so the two cannot drift:
+ * The toggles are the app's `Settings` exactly, so the two cannot drift:
  * adding a setting to that type and forgetting it here is a type error rather
  * than a preference that silently stays on one phone. The currency rides along
  * because it belongs to the same answer, even though the app keeps it on the

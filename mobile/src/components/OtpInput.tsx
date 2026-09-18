@@ -104,7 +104,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
   },
   hiddenInput: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     opacity: 0,
     // Android needs a real text colour even at zero opacity or it can skip
     // rendering the field entirely and never take focus.

@@ -29,8 +29,8 @@ const NOTES: { icon: IconName; title: string; body: string; accent: string }[] =
   },
   {
     icon: 'shield-checkmark-outline',
-    title: 'No card numbers',
-    body: 'CashFlow never asks for a bank or card number. Face ID and fingerprint stay on your phone.',
+    title: 'The ledger is not a file on this phone',
+    body: 'Accounts, transactions, budgets, goals and debts live on your CashFlow account. This phone keeps Face ID, and an in-app notification list — never a readable copy of your money.',
     accent: colors.warning,
   },
 ];
@@ -72,9 +72,9 @@ export default function AboutScreen() {
             with friends.
           </AppText>
           <AppText variant="body" color={colors.textSecondary} style={styles.letterBody}>
-            Your ledger and photos belong to your account. This phone only keeps
-            the things that have to live here, like Face ID. If something feels
-            off or you want a change, tell me.
+            Your ledger and photos belong to your account, not to a file sitting
+            on this phone. Face ID stays here because the hardware is here. If
+            something feels off or you want a change, send feedback from Profile.
           </AppText>
           <AppText variant="label" color={colors.primary}>
             — {MAKER}
@@ -101,7 +101,7 @@ export default function AboutScreen() {
         </View>
 
         <AppText variant="caption" color={colors.textMuted} center>
-          CashFlow · v1.0.0 · Made by {MAKER}
+          CashFlow · v2.0.0 · Made by {MAKER}
         </AppText>
       </ScrollView>
     </ScreenBackground>

@@ -104,23 +104,22 @@ export type Profile = {
 };
 
 /**
- * The streak is intentionally absent: it is derived from the ledger by
- * `trackingStreak` so it can never drift from the transactions on screen.
- */
-export type Rewards = {
-  points: number;
-  badges: { id: string; name: string; icon: IconName; earned: boolean; hint: string }[];
-};
-
-/**
  * Biometric sign-in is deliberately absent: it belongs to the account, not the
  * ledger, so it lives in `AuthContext` beside the credentials it guards.
+ *
+ * The tracking streak is also absent: it is derived from the ledger by
+ * `trackingStreak` so it can never drift from the transactions on screen.
  */
 export type Settings = {
   hideBalance: boolean;
   budgetAlerts: boolean;
   goalReminders: boolean;
   weeklyDigest: boolean;
+  /**
+   * Coarse usage events (never amounts or category names). Off until the
+   * person opts in on Profile. Crash reports are separate and always on.
+   */
+  analyticsOptIn: boolean;
 };
 
 export type FinanceState = {
@@ -132,6 +131,5 @@ export type FinanceState = {
   goals: Goal[];
   debts: Debt[];
   notifications: AppNotification[];
-  rewards: Rewards;
   settings: Settings;
 };

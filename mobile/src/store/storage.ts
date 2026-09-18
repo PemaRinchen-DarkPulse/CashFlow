@@ -4,16 +4,16 @@ import { ALL_CATEGORIES } from '@/src/data/categories';
 import { createSeedState } from '@/src/data/seed';
 import type { FinanceState } from '@/src/types';
 
-// Bumped when a seeded default changes (empty rewards/notifications): saved
-// state wins over the seed during reconcile, so an older blob would keep the
-// previous demo feed and points.
-const STORAGE_KEY = 'cashflow:state:v5';
+// Bumped to drop leftover rewards / demo blobs. Financial records are not
+// stored here — the server is the ledger — so an old plaintext file is simply
+// discarded rather than migrated.
+const STORAGE_KEY = 'cashflow:state:v7';
 
 /**
  * Everything the app keeps on the device. Accounts, goals, debts, budgets,
  * settings and the ledger are the parts that are not on this list: they belong
  * to the server, and are read back from it on every launch rather than
- * remembered here.
+ * remembered here. Notifications are local and non-financial.
  */
 type PersistedState = Omit<
   FinanceState,
@@ -50,7 +50,7 @@ function reconcile(raw: unknown): FinanceState {
     // Real `txn-…` rows from an older build are kept long enough for the
     // launch hand-off to POST them. Demo `seed-…` rows are skipped there and
     // then dropped when the server's lists replace both halves of the ledger.
-    transactions: saved.transactions ?? [],
+    transactions: (saved.transactions ?? []).filter((item) => !item.id.startsWith('seed-')),
     // Never restored either. A remembered cap would sit on Analytics until the
     // fetch landed — or, worse, look like this month's limit after another
     // device had already changed it.
@@ -66,7 +66,6 @@ function reconcile(raw: unknown): FinanceState {
     // would say someone owes money they have already been paid back.
     debts: [],
     notifications: saved.notifications ?? [],
-    rewards: { ...seed.rewards, ...saved.rewards },
     // Never restored. A second phone must not inherit this device's last
     // toggles, and this phone must not keep showing them while the real ones
     // are still on their way — that is a preference the user did not set here.

@@ -50,7 +50,7 @@ export function Avatar({ name, size = 44, ring = true, uri }: AvatarProps) {
               width={inner}
               height={inner}
               radius={inner / 2}
-              style={StyleSheet.absoluteFillObject}
+              style={StyleSheet.absoluteFill}
             />
           )}
           <Image
