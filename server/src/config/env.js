@@ -32,10 +32,20 @@ const mongoUri = resolveMongoUri();
  * exits: that is a developer sitting at a terminal, and they can read why.
  */
 const serverless = Boolean(process.env.VERCEL);
-const missing = ['JWT_SECRET', 'BREVO_API_KEY', 'EMAIL_FROM'].filter((key) => !process.env[key]);
+
+function trimEnv(value) {
+  return String(value || '')
+    .trim()
+    .replace(/^['"]|['"]$/g, '');
+}
+
+const brevoKey = trimEnv(process.env.BREVO_API_KEY);
+const emailFrom = trimEnv(process.env.EMAIL_FROM);
+const missing = ['JWT_SECRET'].filter((key) => !trimEnv(process.env[key]));
+if (!brevoKey) missing.push('BREVO_API_KEY');
+if (!emailFrom) missing.push('EMAIL_FROM');
 if (!mongoUri) missing.push('MONGO_URI (or MONGO_USER/MONGO_PASSWORD/MONGO_CLUSTER)');
 
-const brevoKey = process.env.BREVO_API_KEY || '';
 const brevoKeyWrong = brevoKey.length > 0 && !brevoKey.startsWith('xkeysib-');
 
 if (missing.length > 0) {
@@ -139,13 +149,15 @@ module.exports = {
   },
 
   brevo: {
-    apiKey: process.env.BREVO_API_KEY,
-    fromEmail: process.env.EMAIL_FROM,
-    fromName: process.env.EMAIL_FROM_NAME || 'CashFlow',
+    apiKey: brevoKey,
+    fromEmail: emailFrom,
+    fromName: trimEnv(process.env.EMAIL_FROM_NAME) || 'CashFlow',
+    /** Override when the account lives on api.us.brevo.com. */
+    endpoint: trimEnv(process.env.BREVO_API_URL) || 'https://api.brevo.com/v3/smtp/email',
   },
 
   filebase,
-  operatorEmail: process.env.OPERATOR_EMAIL || '',
+  operatorEmail: trimEnv(process.env.OPERATOR_EMAIL) || emailFrom,
   recoveryAdminSecret: process.env.RECOVERY_ADMIN_SECRET || '',
   /**
    * Optional. Launch bootstrap is cached when this is set; writes drop the

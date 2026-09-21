@@ -42,6 +42,10 @@ function errorHandler(error, req, res, next) {
     return res.status(400).json({ error: 'invalid_upload', message });
   }
 
+  if (error?.name === 'CastError') {
+    return res.status(404).json({ error: 'not_found', message: 'That no longer exists' });
+  }
+
   if (error?.name === 'ValidationError') {
     return res.status(400).json({ error: 'invalid_input', message: 'Check the details you sent' });
   }

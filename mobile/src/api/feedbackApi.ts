@@ -8,7 +8,7 @@ export type FeedbackPayload = {
   image?: ImageUpload | null;
 };
 
-export function sendFeedback(
+export async function sendFeedback(
   token: string,
   payload: FeedbackPayload
 ): Promise<ApiResult<{ feedback: { id: string } }>> {
@@ -19,14 +19,22 @@ export function sendFeedback(
     screen: payload.context.screen,
   };
 
-  if (payload.image) {
-    return upload('/api/feedback', {
-      method: 'POST',
+  // Text goes as JSON so the built APK can send it. A screenshot in the same
+  // multipart body is what used to die as "Cannot reach the server".
+  const created = await request<{ feedback: { id: string } }>('/api/feedback', {
+    method: 'POST',
+    body: fields,
+    token,
+  });
+  if (!created.ok || !payload.image) return created;
+
+  const shot = await upload<{ feedback: { id: string } }>(
+    `/api/feedback/${encodeURIComponent(created.data.feedback.id)}/image`,
+    {
+      method: 'PATCH',
       token,
       file: { field: 'image', ...payload.image },
-      fields,
-    });
-  }
-
-  return request('/api/feedback', { method: 'POST', body: fields, token });
+    }
+  );
+  return shot.ok ? shot : created;
 }

@@ -94,4 +94,37 @@ router.post(
   })
 );
 
+/**
+ * PATCH /api/feedback/:id/image — attach a screenshot after the text has landed.
+ *
+ * The built APK cannot send a photo in the same request as the message, so the
+ * client posts JSON first (which also fires the operator email) then this.
+ */
+router.patch(
+  '/:id/image',
+  upload.single('image'),
+  asyncHandler(async (req, res) => {
+    if (!req.file) throw ApiError.badRequest('invalid_image', 'Attach a screenshot');
+    if (!filebase.isConfigured()) {
+      throw ApiError.badRequest('storage_unconfigured', 'File storage is not set up on the server yet');
+    }
+
+    const doc = await Feedback.findOne({ _id: req.params.id, userId: req.user._id });
+    if (!doc) throw ApiError.notFound('feedback_not_found', 'That report no longer exists');
+
+    const image = await filebase.uploadFeedbackImage({
+      userId: req.user._id.toString(),
+      feedbackId: doc._id.toString(),
+      file: req.file,
+    });
+    const superseded = doc.image?.key || null;
+    doc.set('image', image);
+    doc.markModified('image');
+    await doc.save();
+    if (superseded) await filebase.deleteObject(superseded);
+
+    res.json({ feedback: doc.toPublic() });
+  })
+);
+
 module.exports = router;

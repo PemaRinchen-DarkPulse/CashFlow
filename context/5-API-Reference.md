@@ -271,9 +271,10 @@ A signed-in note, optional screenshot. Rate limited: 8 per 15 min.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| `POST` | `/api/feedback` | multipart: `message`, `appVersion?`, `os?`, `screen?`, `image?` | `201 { feedback }` |
+| `POST` | `/api/feedback` | JSON: `message`, `appVersion?`, `os?`, `screen?` (multipart still accepted) | `201 { feedback }` |
+| `PATCH` | `/api/feedback/:id/image` | multipart `image` | `{ feedback }` |
 
-The row is the source of truth. Brevo mail to `OPERATOR_EMAIL` is best-effort and must not fail the submit. A screenshot uses Filebase (`feedback/<userId>/…`); if storage is down the text still lands.
+The row is the source of truth. Brevo mails `OPERATOR_EMAIL`, or `EMAIL_FROM` if that is blank. Reply-To is the user. A screenshot is a second request so the built APK can send the text even when the photo upload fails.
 
 ---
 
@@ -283,7 +284,7 @@ The row is the source of truth. Brevo mail to `OPERATOR_EMAIL` is best-effort an
 |---|---|
 | `client.ts` | `request(path, { method, body, token })`, `isApiConfigured()`. Never throws — resolves `{ ok: true, data }` or `{ ok: false, code, message }`. Passes a `FormData` body through without a `content-type` header |
 | `authApi.ts` | `startRegistration`, `verifyRegistration`, `completeRegistration`, `login`, `fetchMe`, `updateMyName`, `changePassword`, `deleteMyAccount`, `logout`, `requestPasswordReset`, `confirmPasswordReset`, `requestAccountRecovery`, `redeemRecoveryCode` |
-| `feedbackApi.ts` | `sendFeedback`. Multipart with optional screenshot |
+| `feedbackApi.ts` | `sendFeedback`. JSON first, then a screenshot PATCH |
 | `profileApi.ts` | `updateServerPhotos`. Multipart when a file goes with it, JSON for a removal |
 | `accountsApi.ts` | `fetchServerAccounts`, `createServerAccount`, `updateServerAccount`, `deleteServerAccount` |
 | `debtsApi.ts` | `fetchServerDebts`, `createServerDebt`, `updateServerDebt`, `deleteServerDebt` |

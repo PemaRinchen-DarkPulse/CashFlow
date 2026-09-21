@@ -1,42 +1,95 @@
 const config = require('../config/env');
 const ApiError = require('../utils/ApiError');
 
-const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
+const EU_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
+const US_ENDPOINT = 'https://api.us.brevo.com/v3/smtp/email';
+
+let workingEndpoint = null;
+
+function endpointsToTry() {
+  const preferred = workingEndpoint || config.brevo.endpoint || EU_ENDPOINT;
+  const next = preferred.includes('api.us.brevo.com') ? EU_ENDPOINT : US_ENDPOINT;
+  return preferred === next ? [preferred] : [preferred, next];
+}
+
+function messageForBrevo(status, body) {
+  const code = body?.code || '';
+  const detail = String(body?.message || '').toLowerCase();
+  if (status === 401 || code === 'unauthorized') {
+    return 'Could not send the email';
+  }
+  if (detail.includes('sender') || code === 'invalid_parameter') {
+    return 'The sending address is not verified in Brevo';
+  }
+  return 'Could not send the email';
+}
 
 /**
  * Brevo's transactional endpoint, called directly. Node 24 ships fetch, so the
  * SDK would only add a dependency to build the same request.
+ *
+ * EU and US accounts use different hosts. A 401 on one is tried on the other
+ * before giving up — that is the usual cause of "Could not send the email"
+ * with a key that looks valid.
  */
-async function send({ to, name, subject, html, text }) {
-  let response;
+async function send({ to, name, subject, html, text, replyTo }) {
+  const payload = {
+    sender: { email: config.brevo.fromEmail, name: config.brevo.fromName },
+    to: [{ email: to, name }],
+    ...(replyTo ? { replyTo: { email: replyTo.email, name: replyTo.name } } : {}),
+    subject,
+    htmlContent: html,
+    textContent: text,
+  };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  let lastStatus = 0;
+  let lastBody = {};
+
   try {
-    response = await fetch(BREVO_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'api-key': config.brevo.apiKey,
-        'content-type': 'application/json',
-        accept: 'application/json',
-      },
-      body: JSON.stringify({
-        sender: { email: config.brevo.fromEmail, name: config.brevo.fromName },
-        to: [{ email: to, name }],
-        subject,
-        htmlContent: html,
-        textContent: text,
-      }),
-      signal: AbortSignal.timeout(10000),
-    });
-  } catch (error) {
-    // A hung or refused connection to Brevo is our outage, not the user's fault.
-    console.error('Brevo request failed:', error.message);
-    throw new ApiError(502, 'email_send_failed', 'Could not send the email');
+    for (const url of endpointsToTry()) {
+      let response;
+      try {
+        response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'api-key': config.brevo.apiKey,
+            'content-type': 'application/json',
+            accept: 'application/json',
+          },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
+      } catch (error) {
+        console.error('Brevo request failed:', url, error.message);
+        lastBody = { message: error.message };
+        continue;
+      }
+
+      if (response.ok) {
+        workingEndpoint = url;
+        return;
+      }
+
+      const raw = await response.text();
+      try {
+        lastBody = raw ? JSON.parse(raw) : {};
+      } catch {
+        lastBody = { message: raw };
+      }
+      lastStatus = response.status;
+      console.error('Brevo rejected the message:', url, response.status, raw);
+
+      // Wrong data-centre for this key — try the other host.
+      if (response.status === 401) continue;
+      break;
+    }
+  } finally {
+    clearTimeout(timer);
   }
 
-  if (!response.ok) {
-    // Body is logged, never returned: it echoes the recipient address.
-    console.error('Brevo rejected the message:', response.status, await response.text());
-    throw new ApiError(502, 'email_send_failed', 'Could not send the email');
-  }
+  throw new ApiError(502, 'email_send_failed', messageForBrevo(lastStatus, lastBody));
 }
 
 function wrap(title, bodyHtml, bodyText) {
@@ -100,10 +153,10 @@ async function sendOtpEmail({ to, name, code, purpose }) {
  * Operator-facing mail. Failures are the caller's to swallow — a feedback row
  * or recovery request that landed in Mongo is enough even if this bounce.
  */
-async function sendOperatorEmail({ subject, text, html }) {
+async function sendOperatorEmail({ subject, text, html, replyTo }) {
   const to = config.operatorEmail;
   if (!to) return;
-  await send({ to, name: 'CashFlow operator', subject, html, text });
+  await send({ to, name: 'CashFlow operator', subject, html, text, replyTo });
 }
 
 function escapeHtml(value) {
@@ -139,6 +192,7 @@ async function sendFeedbackNotice({ fromName, fromEmail, message, context, scree
     subject: `CashFlow feedback from ${fromName}`,
     text,
     html,
+    replyTo: fromEmail ? { email: fromEmail, name: fromName } : undefined,
   });
 }
 
