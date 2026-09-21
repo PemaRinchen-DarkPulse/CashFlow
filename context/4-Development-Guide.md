@@ -32,6 +32,7 @@ cd server && cp .env.example .env
 | `FILEBASE_REGION` | no | Defaults `us-east-1` |
 | `OPERATOR_EMAIL` | no | Inbox for feedback and recovery requests. Rows still land in Mongo if blank |
 | `RECOVERY_ADMIN_SECRET` | no | `X-Recovery-Secret` for operator password resets |
+| `REDIS_URL` | no | Redis cache for `GET /api/bootstrap`. Blank hits Mongo. `docker compose up` sets `redis://redis:6379` |
 
 `.env` is gitignored. Never commit real values; never paste them into documentation.
 
@@ -51,6 +52,14 @@ cd server && npm start        # plain node
 
 cd mobile && npx expo start   # then scan the QR with Expo Go
 ```
+
+Redis + Nginx (optional local stack):
+
+```bash
+docker compose up --build
+```
+
+Nginx listens on `http://localhost:8080` and proxies to the API. Redis is the bootstrap cache. Point the app at that host (`EXPO_PUBLIC_API_URL=http://<lan-ip>:8080`). `npm run dev` still works without Docker; set `REDIS_URL=redis://127.0.0.1:6379` if you only bring Redis up (`docker compose up redis`).
 
 The phone must be on the same LAN as the dev machine. The API base URL is derived from the host Metro served the bundle from, so no IP is hard-coded — but this does **not** work with `expo start --tunnel`, which forwards Metro and not the API.
 

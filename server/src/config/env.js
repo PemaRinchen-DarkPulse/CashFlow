@@ -147,4 +147,9 @@ module.exports = {
   filebase,
   operatorEmail: process.env.OPERATOR_EMAIL || '',
   recoveryAdminSecret: process.env.RECOVERY_ADMIN_SECRET || '',
+  /**
+   * Optional. Launch bootstrap is cached when this is set; writes drop the
+   * entry. Blank means every read hits Mongo, which is how Vercel runs today.
+   */
+  redisUrl: process.env.REDIS_URL || '',
 };

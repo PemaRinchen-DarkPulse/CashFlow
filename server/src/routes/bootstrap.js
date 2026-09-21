@@ -10,6 +10,7 @@ const filebase = require('../services/filebase');
 const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
 const presentUser = require('../utils/presentUser');
+const { getBootstrap, setBootstrap } = require('../services/cache');
 
 const router = express.Router();
 
@@ -44,6 +45,9 @@ router.get(
   '/',
   asyncHandler(async (req, res) => {
     const userId = req.user._id;
+    const cached = await getBootstrap(userId.toString());
+    if (cached) return res.json(cached);
+
     const month = {};
     if (req.query.from !== undefined || req.query.to !== undefined) {
       month.date = {};
@@ -78,7 +82,7 @@ router.get(
       presentUser(req.user),
     ]);
 
-    res.json({
+    const payload = {
       user,
       preferences: req.user.toPublicPreferences(),
       accounts: accounts.map((account) => account.toPublic()),
@@ -88,7 +92,9 @@ router.get(
       expenses: expenses.map((expense) => expense.toPublic()),
       incomes: incomes.map((income) => income.toPublic()),
       monthlyIncome: Math.round((monthTotals[0]?.total || 0) * 100) / 100,
-    });
+    };
+    await setBootstrap(userId.toString(), payload);
+    res.json(payload);
   })
 );
 

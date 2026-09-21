@@ -7,7 +7,7 @@ Personal finance tracker for Bhutan (currency `Nu.`). Expo React Native app plus
 | Part | Technology |
 |---|---|
 | Mobile | Expo SDK 57, React Native 0.86.3, React 19.2, expo-router 57 (typed routes), TypeScript |
-| Server | Node + Express 5, Mongoose 9, MongoDB Atlas |
+| Server | Node + Express 5, Mongoose 9, MongoDB Atlas; optional Redis cache; Nginx reverse proxy via Docker |
 | Auth | JWT bearer (1 day), bcryptjs, email OTP via Brevo REST API |
 | File storage | Filebase (S3-compatible, IPFS-backed) via `@aws-sdk/client-s3` |
 

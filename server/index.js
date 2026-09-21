@@ -5,6 +5,7 @@ const config = require('./src/config/env');
 const { connect } = require('./src/db/connect');
 const { errorHandler, notFound } = require('./src/middleware/errorHandler');
 const requireAuth = require('./src/middleware/requireAuth');
+const { invalidateUser } = require('./src/services/cache');
 const accountRoutes = require('./src/routes/accounts');
 const authRoutes = require('./src/routes/auth');
 const bootstrapRoutes = require('./src/routes/bootstrap');
@@ -63,6 +64,14 @@ app.use('/api/auth', recoveryRoutes);
  * forget.
  */
 app.use('/api', requireAuth);
+app.use((req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+  res.on('finish', () => {
+    if (res.statusCode < 200 || res.statusCode >= 400 || !req.user?._id) return;
+    invalidateUser(req.user._id.toString()).catch(() => {});
+  });
+  next();
+});
 
 app.use('/api/accounts', accountRoutes);
 app.use('/api/bootstrap', bootstrapRoutes);

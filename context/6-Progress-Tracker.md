@@ -23,7 +23,9 @@ Status as of the current working tree. Nothing here is marked complete unless th
 | Presigned image URLs | Complete | 7-day TTL, generated per read (`present` / `presentUser`) |
 | Bucket auto-provisioning | Complete | `HeadBucket`, create only on a genuine 404, cached per boot |
 | Upload validation | Complete | MIME allowlist, 8 MB cap, magic-number check |
-| `GET /api/bootstrap` | Complete | One launch read: user, preferences, accounts, goals, debts, budgets, expenses, incomes, month total. Queries run in parallel against per-user indexes |
+| `GET /api/bootstrap` | Complete | One launch read: user, preferences, accounts, goals, debts, budgets, expenses, incomes, month total. Queries run in parallel against per-user indexes. Cached in Redis for 30s when `REDIS_URL` is set; writes invalidate |
+| Redis cache | Complete | Optional `REDIS_URL`. Misses are a no-op so Vercel still runs without Redis |
+| Nginx reverse proxy | Complete | `docker compose up` — Nginx `:8080` → API `:5000`. Not used on Vercel |
 | Named storage errors | Complete | Storage failures answer 502 with a code, never an unhandled 500 |
 
 ## Mobile

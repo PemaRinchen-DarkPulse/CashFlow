@@ -6,7 +6,7 @@ Two independently installed packages in one git repository. The mobile app talks
 
 ## Server layers
 
-Request flow: `index.js` → `cors` → `express.json` → route-level middleware → router → service → model → MongoDB.
+Request flow: `index.js` → `cors` → `express.json` → route-level middleware → router → service → model → MongoDB. `GET /api/bootstrap` is served from Redis when `REDIS_URL` is set; a write for that user drops the entry. Nginx (Docker) reverse-proxies the API on port 8080; Vercel already does that job on the hosted deploy.
 
 | Layer | Directory | Responsibility |
 |---|---|---|
@@ -14,7 +14,7 @@ Request flow: `index.js` → `cors` → `express.json` → route-level middlewar
 | Config | `src/config/env.js` | Reads and validates every env var once at boot; exits on a missing required one |
 | Middleware | `src/middleware/` | `requireAuth` (bearer verify + user load), `errorHandler` (ApiError → status, Mongo/multer mapping) |
 | Routes | `src/routes/` | HTTP shape, input validation, orchestration |
-| Services | `src/services/` | `filebase` (S3), `mailer` (Brevo), `otpService` (issue/verify codes) |
+| Services | `src/services/` | `filebase` (S3), `mailer` (Brevo), `otpService` (issue/verify codes), `cache` (optional Redis) |
 | Models | `src/models/` | Mongoose schemas, indexes, `toPublic()` serialisers |
 | Utils | `src/utils/` | `ApiError`, `asyncHandler`, `tokens` (JWT sign/verify), `validate` |
 
