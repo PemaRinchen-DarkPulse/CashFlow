@@ -1,116 +1,56 @@
-# CashFlow mobile
+# Welcome to your Expo app 👋
 
-Expo (SDK 57) + React Native + TypeScript phone app. It is the client for the [CashFlow API](../server/README.md).
+This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
 
-What the product is for, and why it exists: [root README](../README.md).
+## Get started
 
-**Released builds call:** [https://cash-flow-server-fawn.vercel.app](https://cash-flow-server-fawn.vercel.app)
+1. Install dependencies
 
-## Screens
+   ```bash
+   npm install
+   ```
 
-| Tab / screen | Purpose |
-| --- | --- |
-| **Home** | Net balance, month income/spend, category donut, recent transactions, goal, streak |
-| **Activity** | Full ledger by day, with search and income / expense / category filters |
-| **Analytics** | Week / month / year spending, breakdown, savings rate, insights |
-| **Plan** | Monthly budgets, savings goals, debts with friends |
-| **Profile** | Accounts, photos, currency, hide balances, analytics opt-in, feedback, export, password, delete account |
-| **About** | Who made the app |
+2. Start the app
 
-Also: add/edit transaction, transaction detail, new goal, edit budget, add/edit debt, notifications, send feedback, export.
+   ```bash
+   npx expo start
+   ```
 
-## Which server it uses
+In the output, you'll find options to open the app in a
 
-| How you run it | API |
-| --- | --- |
-| `npx expo start` / Expo Go (`__DEV__`) | Your computer, port `5000`, same LAN host as Metro. Not `localhost` on the phone. |
-| Installed APK | `https://cash-flow-server-fawn.vercel.app` |
+- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
+- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
+- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
+- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
 
-Do not set `EXPO_PUBLIC_API_URL` in `.env` for daily work, or Expo Go will hit Vercel too.
+You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
 
-The phone and the PC must be on the same Wi-Fi. Keep `cd server && npm run dev` running.
+## Get a fresh project
 
-## Run
+When you're ready, run:
 
 ```bash
-cd mobile
-npm install
-npx expo start
+npm run reset-project
 ```
 
-Scan the QR with Expo Go. After changing `app.json` or native deps, use `npx expo start --clear`.
+This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
 
-Copy `.env.example` to `.env` only if you need a non-default API port:
+### Other setup steps
 
-```
-EXPO_PUBLIC_API_PORT=5000
-```
+- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
+- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
+- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
 
-That port must match `PORT` in `server/.env`.
+## Learn more
 
-## Build an APK
+To learn more about developing your project with Expo, look at the following resources:
 
-From the **repo root** (not this folder):
+- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
+- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
 
-```powershell
-.\build-mobile.ps1
-```
+## Join the community
 
-That logs in to Expo if needed and builds a preview APK against Vercel. The live install is [this Android build](https://expo.dev/accounts/pemarinchen12/projects/cashflow/builds/c021c419-c762-4674-85cc-7d54cea9f427).
+Join our community of developers creating universal apps.
 
-Profiles in `eas.json`:
-
-| Profile | What you get |
-| --- | --- |
-| `preview` | Internal APK → Vercel |
-| `production` | Store build → Vercel |
-| `development` | Dev client; after install, `npm start` still uses the local API |
-
-## Crash reporting
-
-Crashes upload through Firebase Crashlytics on an EAS/dev-client build, never inside Expo Go. Preview APKs build without it: if `mobile/google-services.json` is missing, Firebase is left out of prebuild and telemetry is a no-op. To turn Crashlytics on, create a Firebase Android app for `com.pemarinchen12.cashflow`, drop `google-services.json` in `mobile/`, and rebuild. Analytics events stay off until the person opts in on Profile, and never carry amounts or category names.
-
-## Layout
-
-```
-mobile/
-├── app/                   expo-router (a file is a screen)
-│   ├── (auth)/            login, register, forgot-password, recovery
-│   ├── (tabs)/            Home, Activity, Analytics, Plan, Profile
-│   └── *.tsx              add-transaction, goals, debts, feedback, export, about, …
-├── src/
-│   ├── api/               one module per server resource + client.ts
-│   ├── components/        shared UI
-│   ├── store/             AuthContext, FinanceContext
-│   ├── data/              categories
-│   ├── utils/             dates, currency, analytics
-│   └── theme/             colours, type, space
-├── app.json
-├── eas.json
-└── .env.example
-```
-
-## How money is treated
-
-- Adding or deleting a transaction moves the account balance by the inverse amount. The server does not also change that balance — that would double-count.
-- Goal contributions are transfers, not spending. They stay out of expense analytics.
-- Debts are liabilities, not income. Borrowing and repayment move cash and stay out of budgets.
-- Charts, streak, and budget status are derived from the ledger so screens cannot drift apart.
-- The server list is the list. An empty fetch is empty; a failed fetch is an error, not last week’s seed.
-
-## Design
-
-Dark navy canvas, one green accent (`#1DD75B`), Inter, large tabular amounts. Income is green; expenses are muted red. Hide balances masks figures app-wide.
-
-## Scripts
-
-| Command | What it does |
-| --- | --- |
-| `npm start` | Expo Go / Metro |
-| `npm run android` | Open on Android |
-| `npm run ios` | Open on iOS |
-| `npm run lint` | ESLint |
-
----
-
-CashFlow mobile · Made by Pema Rinchen
+- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
+- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
