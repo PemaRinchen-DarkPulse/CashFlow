@@ -1,0 +1,252 @@
+package com.cashflow.server.auth;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+import com.cashflow.server.ApiException;
+import com.cashflow.server.auth.EmailCodes.Purpose;
+import com.cashflow.server.user.NewUser;
+import com.cashflow.server.user.User;
+import com.cashflow.server.user.UserRepository;
+import jakarta.servlet.http.HttpServletRequest;
+
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Sign-up and password reset are three calls each, so nothing changes in "users"
+ * until the address is proven.
+ */
+@RestController
+@RequestMapping("/api/auth")
+class AuthController {
+
+	private static final Pattern EMAIL = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
+
+	record LoginRequest(String email, String password) {
+	}
+
+	record StartRequest(String name, String email) {
+	}
+
+	record VerifyRequest(String email, String code) {
+	}
+
+	record CompleteRequest(String otpToken, String password) {
+	}
+
+	record ResetStartRequest(String email) {
+	}
+
+	record ResetCompleteRequest(String resetToken, String password) {
+	}
+
+	record PublicUser(String id, String name, String email, Instant createdAt) {
+		static PublicUser of(User user) {
+			return new PublicUser(user.id(), user.name(), user.email(), user.createdAt());
+		}
+	}
+
+	record Session(PublicUser user, String token, Instant expiresAt) {
+	}
+
+	private final UserRepository users;
+	private final PasswordEncoder passwords;
+	private final Tokens tokens;
+	private final RateLimiter limiter;
+	private final EmailCodes codes;
+	private final MongoTemplate mongo;
+	/** Checked when no account matches, so a miss takes as long as a wrong password. */
+	private final String missHash;
+
+	AuthController(UserRepository users, PasswordEncoder passwords, Tokens tokens, RateLimiter limiter,
+			EmailCodes codes, MongoTemplate mongo) {
+		this.users = users;
+		this.passwords = passwords;
+		this.tokens = tokens;
+		this.limiter = limiter;
+		this.codes = codes;
+		this.mongo = mongo;
+		this.missHash = passwords.encode("no-such-account");
+	}
+
+	@PostMapping("/register/start")
+	@ResponseStatus(HttpStatus.CREATED)
+	Map<String, Long> start(@RequestBody StartRequest body, HttpServletRequest request) {
+		limiter.check("send", request.getRemoteAddr(), 5);
+
+		String name = body.name() == null ? "" : body.name().trim();
+		if (name.isEmpty() || name.length() > 80) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_name", "Enter a name of up to 80 characters");
+		}
+		String email = requireEmail(body.email());
+		requireUnused(email);
+
+		codes.send(Purpose.REGISTER, email, name);
+		return Map.of("expiresInSec", EmailCodes.LIFETIME.toSeconds());
+	}
+
+	@PostMapping("/register/verify")
+	Map<String, String> verify(@RequestBody VerifyRequest body, HttpServletRequest request) {
+		limiter.check("verify", request.getRemoteAddr(), 10);
+
+		String email = requireEmail(body.email());
+		String code = requireCode(body.code());
+		return Map.of("otpToken", tokens.signUpPass(email, codes.redeem(Purpose.REGISTER, email, code)));
+	}
+
+	@PostMapping("/register/complete")
+	@ResponseStatus(HttpStatus.CREATED)
+	Session complete(@RequestBody CompleteRequest body, HttpServletRequest request) {
+		limiter.check("complete", request.getRemoteAddr(), 10);
+
+		if (body.otpToken() == null) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_otp_token", "Verify your email again");
+		}
+		String password = requirePassword(body.password());
+		Tokens.SignUp signUp = tokens.readSignUpPass(body.otpToken());
+		requireUnused(signUp.email());
+
+		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+		NewUser created;
+		try {
+			created = mongo.insert(new NewUser(null, signUp.name(), signUp.email(), passwords.encode(password), now,
+					now, now));
+		}
+		catch (DuplicateKeyException e) {
+			throw emailTaken();
+		}
+		return session(new User(created.id(), created.name(), created.email(), created.passwordHash(), now));
+	}
+
+	@PostMapping("/password/start")
+	@ResponseStatus(HttpStatus.CREATED)
+	Map<String, Long> startReset(@RequestBody ResetStartRequest body, HttpServletRequest request) {
+		limiter.check("reset-send", request.getRemoteAddr(), 5);
+
+		String email = requireEmail(body.email());
+		User user = requireAccount(email);
+
+		codes.send(Purpose.RESET, email, user.name() == null ? "there" : user.name());
+		return Map.of("expiresInSec", EmailCodes.LIFETIME.toSeconds());
+	}
+
+	@PostMapping("/password/verify")
+	Map<String, String> verifyReset(@RequestBody VerifyRequest body, HttpServletRequest request) {
+		limiter.check("reset-verify", request.getRemoteAddr(), 10);
+
+		String email = requireEmail(body.email());
+		codes.redeem(Purpose.RESET, email, requireCode(body.code()));
+		return Map.of("resetToken", tokens.resetPass(requireAccount(email).id()));
+	}
+
+	/** Updates only the password fields, and only once per pass. */
+	@PostMapping("/password/complete")
+	Map<String, Boolean> completeReset(@RequestBody ResetCompleteRequest body, HttpServletRequest request) {
+		limiter.check("reset-complete", request.getRemoteAddr(), 10);
+
+		if (body.resetToken() == null) {
+			throw Tokens.invalidReset();
+		}
+		String password = requirePassword(body.password());
+		Tokens.Reset reset = tokens.readResetPass(body.resetToken());
+
+		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+		// A password changed since the pass was issued means the pass has been used.
+		Query unused = new Query(Criteria.where("_id")
+			.is(reset.userId())
+			.orOperator(Criteria.where("passwordChangedAt").is(null),
+					Criteria.where("passwordChangedAt").lt(reset.issuedAt())));
+		Update change = new Update().set("passwordHash", passwords.encode(password))
+			.set("passwordChangedAt", now)
+			.set("updatedAt", now);
+		if (mongo.updateFirst(unused, change, NewUser.class).getMatchedCount() == 0) {
+			throw Tokens.invalidReset();
+		}
+		return Map.of("ok", true);
+	}
+
+	@PostMapping("/login")
+	Session login(@RequestBody LoginRequest body, HttpServletRequest request) {
+		limiter.check("login", request.getRemoteAddr(), 10);
+
+		String email = requireEmail(body.email());
+		String password = requirePassword(body.password());
+
+		User user = users.findByEmail(email).orElse(null);
+		boolean matches = passwords.matches(password, user == null ? missHash : user.passwordHash());
+		if (user == null || !matches) {
+			throw new ApiException(HttpStatus.UNAUTHORIZED, "bad_credentials", "Wrong email or password");
+		}
+		return session(user);
+	}
+
+	/** Reloads the account, so a deleted user's token stops working at once. */
+	@GetMapping("/me")
+	Map<String, PublicUser> me(@AuthenticationPrincipal Jwt jwt) {
+		User user = users.findById(jwt.getSubject())
+			.orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "no_session", "Sign in to continue"));
+		return Map.of("user", PublicUser.of(user));
+	}
+
+	private Session session(User user) {
+		Tokens.Issued issued = tokens.session(user.id());
+		return new Session(PublicUser.of(user), issued.token(), issued.expiresAt());
+	}
+
+	private User requireAccount(String email) {
+		return users.findByEmail(email)
+			.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "no_account", "No account uses that email"));
+	}
+
+	private static String requireCode(String code) {
+		if (code == null || !code.matches("\\d{6}")) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_code", "Enter all 6 digits.");
+		}
+		return code;
+	}
+
+	private void requireUnused(String email) {
+		if (users.findByEmail(email).isPresent()) {
+			throw emailTaken();
+		}
+	}
+
+	private static ApiException emailTaken() {
+		return new ApiException(HttpStatus.CONFLICT, "email_taken", "That email already has an account");
+	}
+
+	private static String requireEmail(String value) {
+		String email = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+		if (!EMAIL.matcher(email).matches()) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_email", "Enter a valid email");
+		}
+		return email;
+	}
+
+	/** Not trimmed: spaces are legitimate. BCrypt reads at most 72 bytes. */
+	private static String requirePassword(String password) {
+		if (password == null || password.length() < 8 || password.getBytes(StandardCharsets.UTF_8).length > 72) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_password", "Use 8 to 72 characters");
+		}
+		return password;
+	}
+
+}
