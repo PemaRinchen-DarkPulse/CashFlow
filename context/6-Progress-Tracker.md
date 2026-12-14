@@ -8,7 +8,7 @@ Status as of the current working tree. Nothing here is marked complete unless th
 |---|---|---|
 | Email OTP registration (3 steps) | Complete | Rate limited; no `User` row until the code is verified |
 | Login / `me` / `logout` | Complete | Stateless JWT, 1 day; uniform wrong-credentials reply with timing equalisation |
-| Password reset (email OTP) | Complete | `POST /api/auth/password/forgot` + `/reset`; OTP `purpose` keeps this apart from sign-up |
+| Password reset (email OTP) | Complete | `POST /api/auth/password/start`, `/verify`, `/complete`; OTP `purpose` keeps this apart from sign-up |
 | Manual account recovery | Complete | Request + secret-gated complete + redeem; `RecoveryRequest` is the audit trail |
 | In-app feedback | Complete | `POST /api/feedback`; Mongo row is the source of truth; operator email is best-effort |
 | `requireAuth` gate on `/api` | Complete | Mounted on the prefix, so new routers are private by default |
@@ -33,7 +33,7 @@ Status as of the current working tree. Nothing here is marked complete unless th
 | Feature | Status | Notes |
 |---|---|---|
 | Auth screens + biometric unlock | Complete | `expo-secure-store` + `expo-local-authentication` |
-| Forgot password (email OTP) | Complete | `forgot-password` screen |
+| Forgot password (email OTP) | Complete | `mobile/src/app/forgot-password.tsx` |
 | Lost-email recovery | Complete | Request form + recovery-code redeem |
 | Send feedback | Complete | Profile → one-screen form, optional screenshot, auto context |
 | Export my data | Complete | JSON or CSV zip via the share sheet; unencrypted-file warning |

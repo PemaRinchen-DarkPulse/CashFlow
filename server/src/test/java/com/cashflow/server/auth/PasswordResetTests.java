@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -83,7 +84,7 @@ class PasswordResetTests {
 
 	@Test
 	void emailedCodeLetsThePasswordBeChangedOnce() throws Exception {
-		call("password/start", "{\"email\":\" Pat@Example.com \"}").andExpect(status().isCreated());
+		call("password/start", "{\"name\":\" pat \",\"email\":\" Pat@Example.com \"}").andExpect(status().isCreated());
 
 		ArgumentCaptor<String> code = ArgumentCaptor.forClass(String.class);
 		verify(mailer).sendResetCode(eq("pat@example.com"), eq("Pat"), code.capture(), anyLong());
@@ -126,8 +127,12 @@ class PasswordResetTests {
 
 	@Test
 	void refusesUnknownAddressesAndOtherKindsOfPass() throws Exception {
-		call("password/start", "{\"email\":\"nobody@example.com\"}").andExpect(status().isNotFound())
+		call("password/start", "{\"name\":\"Pat\",\"email\":\"nobody@example.com\"}").andExpect(status().isNotFound())
 			.andExpect(jsonPath("$.error").value("no_account"));
+		call("password/start", "{\"name\":\"Sam\",\"email\":\"pat@example.com\"}").andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.error").value("no_account"));
+		call("password/start", "{\"email\":\"pat@example.com\"}").andExpect(jsonPath("$.error").value("invalid_name"));
+		verify(mailer, never()).sendResetCode(any(), any(), any(), anyLong());
 		call("password/verify", "{\"email\":\"pat@example.com\",\"code\":\"123456\"}")
 			.andExpect(jsonPath("$.error").value("code_expired"));
 

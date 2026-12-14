@@ -14,17 +14,18 @@ import { forgetToken } from '@/utils/session';
 // Matches the server's resend cooldown.
 const RESEND_SECONDS = 30;
 
-const STEPS = ['email', 'code', 'password', 'done'] as const;
-const TITLES = { email: 'Forgot password', code: 'Verify email', password: 'New password', done: 'All set' };
+const STEPS = ['details', 'code', 'password'] as const;
+const TITLES = { details: 'Forgot password', code: 'Verify email', password: 'New password' };
 
-type Errors = { email?: string; code?: string; password?: string; confirm?: string };
+type Errors = { name?: string; email?: string; code?: string; password?: string; confirm?: string };
 
 const backToLogin = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
 export default function ForgotPasswordScreen() {
   // Whatever was already typed on the login screen.
   const params = useLocalSearchParams<{ email?: string }>();
-  const [step, setStep] = useState<(typeof STEPS)[number]>('email');
+  const [step, setStep] = useState<(typeof STEPS)[number]>('details');
+  const [name, setName] = useState('');
   const [email, setEmail] = useState(params.email ?? '');
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
@@ -32,6 +33,7 @@ export default function ForgotPasswordScreen() {
   const [errors, setErrors] = useState<Errors>({});
   const [resendIn, setResendIn] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const nameRef = useRef<InputRef>(null);
   const emailRef = useRef<InputRef>(null);
   const passwordRef = useRef<InputRef>(null);
   const confirmRef = useRef<InputRef>(null);
@@ -54,23 +56,26 @@ export default function ForgotPasswordScreen() {
     setStep('code');
   };
 
-  const sendCode = () => api('/api/auth/password/start', { body: { email: email.trim() } });
+  const sendCode = () => api('/api/auth/password/start', { body: { name: name.trim(), email: email.trim() } });
 
   const start = () => {
     setNotice(null);
-    let problem: string | undefined;
-    if (!email.trim()) problem = 'Enter your email address.';
+    const next: Errors = {};
+    if (!name.trim()) next.name = 'Enter your name.';
+    if (!email.trim()) next.email = 'Enter your email address.';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
-      problem = 'Enter a valid email address, like name@example.com.';
+      next.email = 'Enter a valid email address, like name@example.com.';
 
-    setErrors({ email: problem });
-    if (problem) emailRef.current?.focus();
+    setErrors(next);
+    if (next.name) nameRef.current?.focus();
+    else if (next.email) emailRef.current?.focus();
     else {
       run(async () => {
         const result = await sendCode();
         // Too soon means a code is already on its way to this address.
         if (result.ok || result.code === 'resend_too_soon') showCodeStep();
         else if (result.code === 'no_account' || result.code === 'invalid_email') setErrors({ email: result.message });
+        else if (result.code === 'invalid_name') setErrors({ name: result.message });
         else setNotice(result.message);
       });
     }
@@ -121,12 +126,12 @@ export default function ForgotPasswordScreen() {
         if (result.ok) {
           // Any remembered sign-in on this device predates the new password.
           await forgetToken();
-          setStep('done');
+          backToLogin();
         } else if (result.code === 'invalid_password') {
           setErrors({ password: result.message });
         } else if (result.code === 'invalid_reset_token') {
           setNotice('That took too long. Send a new code to try again.');
-          setStep('email');
+          setStep('details');
         } else setNotice(result.message);
       });
     }
@@ -134,22 +139,36 @@ export default function ForgotPasswordScreen() {
 
   return (
     <AuthShell>
-      {step !== 'done' && (
-        <View
-          style={styles.progress}
-          accessible
-          accessibilityLabel={`Step ${STEPS.indexOf(step) + 1} of ${STEPS.length - 1}`}>
-          {STEPS.slice(0, -1).map((s, i) => (
-            <View key={s} style={[styles.bar, i <= STEPS.indexOf(step) && styles.barOn]} />
-          ))}
-        </View>
-      )}
+      <View
+        style={styles.progress}
+        accessible
+        accessibilityLabel={`Step ${STEPS.indexOf(step) + 1} of ${STEPS.length}`}>
+        {STEPS.map((s, i) => (
+          <View key={s} style={[styles.bar, i <= STEPS.indexOf(step) && styles.barOn]} />
+        ))}
+      </View>
       <Text style={authStyles.title}>{TITLES[step]}</Text>
       {notice && <Text style={authStyles.notice}>{notice}</Text>}
 
-      {step === 'email' && (
+      {step === 'details' && (
         <>
-          <Text style={styles.intro}>Enter your email and we will send you a 6-digit code.</Text>
+          <AuthField
+            ref={nameRef}
+            label="Name"
+            placeholder="Enter your full name"
+            value={name}
+            onChangeText={(value) => {
+              setName(value);
+              // "No account matches" is shown under the email but may be about the name.
+              setErrors((e) => ({ ...e, name: undefined, email: undefined }));
+            }}
+            error={errors.name}
+            maxLength={80}
+            autoCapitalize="words"
+            autoComplete="name"
+            returnKeyType="next"
+            onSubmitEditing={() => emailRef.current?.focus()}
+          />
           <AuthField
             ref={emailRef}
             label="Email"
@@ -208,7 +227,7 @@ export default function ForgotPasswordScreen() {
             onPress={() => {
               setErrors({});
               setNotice(null);
-              setStep('email');
+              setStep('details');
             }}
             disabled={busy}
             hitSlop={12}
@@ -258,24 +277,12 @@ export default function ForgotPasswordScreen() {
         </>
       )}
 
-      {step === 'done' && (
-        <>
-          <View style={styles.verified}>
-            <Ionicons name="checkmark-circle" size={18} color={Colors.green} />
-            <Text style={styles.verifiedText}>Password updated</Text>
-          </View>
-          <AuthButton label="Log in" onPress={backToLogin} />
-        </>
-      )}
-
-      {step !== 'done' && (
-        <View style={authStyles.linkRow}>
-          <Text style={authStyles.text}>Remembered it?</Text>
-          <Pressable onPress={backToLogin} hitSlop={12} accessibilityRole="button">
-            <Text style={authStyles.link}>Log in</Text>
-          </Pressable>
-        </View>
-      )}
+      <View style={authStyles.linkRow}>
+        <Text style={authStyles.text}>Remembered it?</Text>
+        <Pressable onPress={backToLogin} hitSlop={12} accessibilityRole="button">
+          <Text style={authStyles.link}>Log in</Text>
+        </Pressable>
+      </View>
     </AuthShell>
   );
 }

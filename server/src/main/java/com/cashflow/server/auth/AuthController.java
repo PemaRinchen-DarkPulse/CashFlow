@@ -52,7 +52,7 @@ class AuthController {
 	record CompleteRequest(String otpToken, String password) {
 	}
 
-	record ResetStartRequest(String email) {
+	record ResetStartRequest(String name, String email) {
 	}
 
 	record ResetCompleteRequest(String resetToken, String password) {
@@ -92,10 +92,7 @@ class AuthController {
 	Map<String, Long> start(@RequestBody StartRequest body, HttpServletRequest request) {
 		limiter.check("send", request.getRemoteAddr(), 5);
 
-		String name = body.name() == null ? "" : body.name().trim();
-		if (name.isEmpty() || name.length() > 80) {
-			throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_name", "Enter a name of up to 80 characters");
-		}
+		String name = requireName(body.name());
 		String email = requireEmail(body.email());
 		requireUnused(email);
 
@@ -141,10 +138,15 @@ class AuthController {
 	Map<String, Long> startReset(@RequestBody ResetStartRequest body, HttpServletRequest request) {
 		limiter.check("reset-send", request.getRemoteAddr(), 5);
 
+		String name = requireName(body.name());
 		String email = requireEmail(body.email());
 		User user = requireAccount(email);
+		// Answered like an unknown address, so it does not say which of the two was wrong.
+		if (user.name() == null || !normalized(user.name()).equalsIgnoreCase(normalized(name))) {
+			throw noAccount();
+		}
 
-		codes.send(Purpose.RESET, email, user.name() == null ? "there" : user.name());
+		codes.send(Purpose.RESET, email, user.name());
 		return Map.of("expiresInSec", EmailCodes.LIFETIME.toSeconds());
 	}
 
@@ -212,8 +214,23 @@ class AuthController {
 	}
 
 	private User requireAccount(String email) {
-		return users.findByEmail(email)
-			.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "no_account", "No account uses that email"));
+		return users.findByEmail(email).orElseThrow(AuthController::noAccount);
+	}
+
+	private static ApiException noAccount() {
+		return new ApiException(HttpStatus.NOT_FOUND, "no_account", "No account matches that name and email");
+	}
+
+	private static String requireName(String value) {
+		String name = value == null ? "" : value.trim();
+		if (name.isEmpty() || name.length() > 80) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_name", "Enter a name of up to 80 characters");
+		}
+		return name;
+	}
+
+	private static String normalized(String name) {
+		return name.trim().replaceAll("\\s+", " ");
 	}
 
 	private static String requireCode(String code) {

@@ -36,15 +36,22 @@ Rate limited: 10 per 15 min.
 Body: `email`, `password` → `200 { user, token, expiresAt }`.
 A wrong email and a wrong password both answer `bad_credentials` (401), and a miss burns comparable bcrypt time so response timing cannot reveal which addresses exist.
 
-### `POST /api/auth/password/forgot`
+### `POST /api/auth/password/start`
 Rate limited: 5 per 15 min.
 
-Body: `{ email }` → `200 { expiresInSec }`. If the address has an account, emails a 6-digit reset code (`purpose: password_reset`). The reply is the same whether or not the address exists.
+Body: `{ name, email }` → `201 { expiresInSec }`. Emails a 6-digit reset code. The name must match the account's, ignoring case and extra spaces.
+Errors: `no_account` (404, unknown email or wrong name), `invalid_name` (400), `resend_too_soon` (429, 30 s cooldown).
 
-### `POST /api/auth/password/reset`
+### `POST /api/auth/password/verify`
 Rate limited: 10 per 15 min.
 
-Body: `{ email, code, newPassword }` → `204`. A sign-up code cannot be spent here.
+Body: `email`, `code` (6 digits) → `200 { resetToken }` — lasts 10 min. A sign-up code cannot be spent here.
+
+### `POST /api/auth/password/complete`
+Rate limited: 10 per 15 min.
+
+Body: `resetToken`, `password` (8 to 72 chars, not trimmed) → `200 { ok: true }`. No session is opened.
+The token works once: a used or expired one answers `invalid_reset_token` (400). Sessions already open stay valid until they expire.
 
 ### `POST /api/auth/recovery/request`
 Rate limited: 5 per 15 min.
