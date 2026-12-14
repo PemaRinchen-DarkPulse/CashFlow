@@ -120,7 +120,7 @@ class SignUpTests {
 		String token = JsonPath.read(session, "$.token");
 
 		when(users.findById("new-id"))
-			.thenReturn(Optional.of(new User("new-id", "Pat", "new@example.com", "x", Instant.now())));
+			.thenReturn(Optional.of(new User("new-id", "Pat", "new@example.com", "x", Instant.now(), null, null)));
 		mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.user.name").value("Pat"));
@@ -129,7 +129,7 @@ class SignUpTests {
 	@Test
 	void refusesTakenAddressesUnknownCodesAndJunkPasses() throws Exception {
 		when(users.findByEmail("old@example.com"))
-			.thenReturn(Optional.of(new User("1", "Old", "old@example.com", "x", Instant.now())));
+			.thenReturn(Optional.of(new User("1", "Old", "old@example.com", "x", Instant.now(), null, null)));
 
 		register("start", "{\"name\":\"Old\",\"email\":\"old@example.com\"}").andExpect(status().isConflict())
 			.andExpect(jsonPath("$.error").value("email_taken"));

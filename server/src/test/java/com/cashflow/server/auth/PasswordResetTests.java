@@ -70,7 +70,7 @@ class PasswordResetTests {
 			.findAndModify(any(Query.class), any(UpdateDefinition.class), eq(EmailCodes.Otp.class));
 		doReturn(null).when(mongo).upsert(any(Query.class), any(UpdateDefinition.class), eq(EmailCodes.Otp.class));
 		when(users.findByEmail("pat@example.com"))
-			.thenReturn(Optional.of(new User("7", "Pat", "pat@example.com", "x", Instant.now())));
+			.thenReturn(Optional.of(new User("7", "Pat", "pat@example.com", "x", Instant.now(), null, null)));
 	}
 
 	private ResultActions call(String path, String json) throws Exception {

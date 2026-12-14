@@ -9,6 +9,7 @@ import { CODE_LENGTH, CodeInput } from '@/components/code-input';
 import { Colors } from '@/constants/theme';
 import { api, Session } from '@/utils/api';
 import { maskEmail } from '@/utils/format';
+import { startSession } from '@/utils/session';
 
 // Matches the server's resend cooldown.
 const RESEND_SECONDS = 30;
@@ -118,6 +119,7 @@ export default function SignUpScreen() {
         setNotice(null);
         const result = await api<Session>('/api/auth/register/complete', { body: { otpToken, password } });
         if (result.ok) {
+          await startSession(result.data, false);
           // Drop the login screen underneath, so "back" cannot return to it.
           if (router.canDismiss()) router.dismissAll();
           router.replace('/home');

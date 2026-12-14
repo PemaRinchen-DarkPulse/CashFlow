@@ -2,7 +2,15 @@ import Constants from 'expo-constants';
 
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; code: string; message: string };
 
-export type User = { id: string; name: string; email: string; createdAt: string };
+// avatar and cover are links that expire after a week, or null when no photo was uploaded.
+export type User = {
+  id: string;
+  name: string;
+  email: string;
+  createdAt: string;
+  avatar?: string | null;
+  cover?: string | null;
+};
 export type Session = { user: User; token: string; expiresAt: string };
 
 // In development the API runs on the same machine as Metro, so a phone reaches it at that address.

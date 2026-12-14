@@ -7,7 +7,7 @@ import { AuthButton, AuthField, authStyles, GoogleOption, InputRef, useBusy } fr
 import { AuthShell } from '@/components/auth-shell';
 import { Colors } from '@/constants/theme';
 import { api, Session } from '@/utils/api';
-import { forgetToken, rememberedToken, rememberToken } from '@/utils/session';
+import { restorableToken, startSession } from '@/utils/session';
 
 type Errors = { email?: string; password?: string };
 
@@ -20,19 +20,17 @@ export default function LoginScreen() {
   const emailRef = useRef<InputRef>(null);
   const passwordRef = useRef<InputRef>(null);
   const [busy, run] = useBusy();
+  // Keeps the form hidden until it is known that nobody is signed in.
+  const [restoring, setRestoring] = useState(true);
 
   // Skip this screen if a remembered session is still good.
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      const token = await rememberedToken();
-      if (!token) return;
-      const result = await api('/api/auth/me', { token });
+    restorableToken().then((token) => {
       if (cancelled) return;
-      if (result.ok) router.replace('/home');
-      // Kept when the server is merely unreachable.
-      else if (result.code === 'invalid_session' || result.code === 'no_session') await forgetToken();
-    })();
+      if (token) router.replace('/home');
+      else setRestoring(false);
+    });
     return () => {
       cancelled = true;
     };
@@ -53,8 +51,7 @@ export default function LoginScreen() {
       run(async () => {
         const result = await api<Session>('/api/auth/login', { body: { email: email.trim(), password } });
         if (result.ok) {
-          if (remember) await rememberToken(result.data.token);
-          else await forgetToken();
+          await startSession(result.data, remember);
           router.replace('/home');
         } else if (result.code === 'bad_credentials' || result.code === 'invalid_password') {
           setErrors({ password: result.message });
@@ -64,6 +61,8 @@ export default function LoginScreen() {
       });
     }
   };
+
+  if (restoring) return <View style={styles.restoring} />;
 
   return (
     <AuthShell>
@@ -142,6 +141,7 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
+  restoring: { flex: 1, backgroundColor: Colors.bg },
   passwordGap: { marginBottom: 10 },
   options: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
   remember: { flexDirection: 'row', alignItems: 'center', gap: 7 },

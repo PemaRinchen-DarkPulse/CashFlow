@@ -11,5 +11,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * drop everything not listed here.
  */
 @Document("users")
-public record User(@Id String id, String name, String email, String passwordHash, Instant createdAt) {
+public record User(@Id String id, String name, String email, String passwordHash, Instant createdAt,
+		StoredImage avatar, StoredImage cover) {
 }

@@ -9,6 +9,7 @@ import java.util.regex.Pattern;
 
 import com.cashflow.server.ApiException;
 import com.cashflow.server.auth.EmailCodes.Purpose;
+import com.cashflow.server.storage.PhotoStorage;
 import com.cashflow.server.user.NewUser;
 import com.cashflow.server.user.User;
 import com.cashflow.server.user.UserRepository;
@@ -58,9 +59,11 @@ class AuthController {
 	record ResetCompleteRequest(String resetToken, String password) {
 	}
 
-	record PublicUser(String id, String name, String email, Instant createdAt) {
-		static PublicUser of(User user) {
-			return new PublicUser(user.id(), user.name(), user.email(), user.createdAt());
+	/** {@code avatar} and {@code cover} are signed links, or null. */
+	record PublicUser(String id, String name, String email, Instant createdAt, String avatar, String cover) {
+		static PublicUser of(User user, PhotoStorage photos) {
+			return new PublicUser(user.id(), user.name(), user.email(), user.createdAt(),
+					photos.signedUrl(user.avatar()), photos.signedUrl(user.cover()));
 		}
 	}
 
@@ -73,17 +76,19 @@ class AuthController {
 	private final RateLimiter limiter;
 	private final EmailCodes codes;
 	private final MongoTemplate mongo;
+	private final PhotoStorage photos;
 	/** Checked when no account matches, so a miss takes as long as a wrong password. */
 	private final String missHash;
 
 	AuthController(UserRepository users, PasswordEncoder passwords, Tokens tokens, RateLimiter limiter,
-			EmailCodes codes, MongoTemplate mongo) {
+			EmailCodes codes, MongoTemplate mongo, PhotoStorage photos) {
 		this.users = users;
 		this.passwords = passwords;
 		this.tokens = tokens;
 		this.limiter = limiter;
 		this.codes = codes;
 		this.mongo = mongo;
+		this.photos = photos;
 		this.missHash = passwords.encode("no-such-account");
 	}
 
@@ -130,7 +135,8 @@ class AuthController {
 		catch (DuplicateKeyException e) {
 			throw emailTaken();
 		}
-		return session(new User(created.id(), created.name(), created.email(), created.passwordHash(), now));
+		return session(
+				new User(created.id(), created.name(), created.email(), created.passwordHash(), now, null, null));
 	}
 
 	@PostMapping("/password/start")
@@ -205,12 +211,12 @@ class AuthController {
 	Map<String, PublicUser> me(@AuthenticationPrincipal Jwt jwt) {
 		User user = users.findById(jwt.getSubject())
 			.orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "no_session", "Sign in to continue"));
-		return Map.of("user", PublicUser.of(user));
+		return Map.of("user", PublicUser.of(user, photos));
 	}
 
 	private Session session(User user) {
 		Tokens.Issued issued = tokens.session(user.id());
-		return new Session(PublicUser.of(user), issued.token(), issued.expiresAt());
+		return new Session(PublicUser.of(user, photos), issued.token(), issued.expiresAt());
 	}
 
 	private User requireAccount(String email) {

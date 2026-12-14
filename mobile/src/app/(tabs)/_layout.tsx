@@ -1,9 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
-import { ComponentProps } from 'react';
+import { PlatformPressable } from 'expo-router/react-navigation';
+import { ComponentProps, useEffect } from 'react';
 import { ColorValue, View } from 'react-native';
 
 import { Colors } from '@/constants/theme';
+import { api, User } from '@/utils/api';
+import { currentSession, forgetToken, rememberedToken, setSession } from '@/utils/session';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -13,12 +17,34 @@ function tabIcon(outline: IconName, filled: IconName) {
   };
 }
 
+// A remembered sign-in comes straight here, so the server is asked about it afterwards.
+async function confirmRestoredSession() {
+  if (currentSession()) return;
+  const token = await rememberedToken();
+  if (!token) return;
+  const result = await api<{ user: User }>('/api/auth/me', { token });
+  // Signed out, or signed in again, while the answer was on its way.
+  if (currentSession() || (await rememberedToken()) !== token) return;
+  if (result.ok) setSession(token, result.data.user);
+  // Left alone when the server is merely unreachable.
+  else if (result.code === 'invalid_session' || result.code === 'no_session') {
+    await forgetToken();
+    router.replace('/');
+  }
+}
+
 export default function TabsLayout() {
+  useEffect(() => {
+    confirmRestoredSession();
+  }, []);
+
   return (
     <View style={{ flex: 1, backgroundColor: Colors.bg }}>
       <Tabs
         screenOptions={{
           headerShown: false,
+          // No grey press circle on Android: the purple icon already shows which tab is selected.
+          tabBarButton: (props) => <PlatformPressable {...props} pressColor="transparent" />,
           tabBarActiveTintColor: Colors.purple,
           tabBarInactiveTintColor: Colors.inactive,
           tabBarLabelStyle: { fontSize: 11 },

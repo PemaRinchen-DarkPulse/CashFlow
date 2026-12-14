@@ -41,7 +41,7 @@ class ServerApplicationTests {
 
 	private void givenUser() {
 		User user = new User("abc123", "Test User", "test@example.com", passwords.encode("correct-horse"),
-				Instant.parse("2026-01-01T00:00:00Z"));
+				Instant.parse("2026-01-01T00:00:00Z"), null, null);
 		when(users.findByEmail("test@example.com")).thenReturn(Optional.of(user));
 		when(users.findById("abc123")).thenReturn(Optional.of(user));
 	}

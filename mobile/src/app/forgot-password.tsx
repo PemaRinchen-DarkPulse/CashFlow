@@ -9,7 +9,7 @@ import { CODE_LENGTH, CodeInput } from '@/components/code-input';
 import { Colors } from '@/constants/theme';
 import { api } from '@/utils/api';
 import { maskEmail } from '@/utils/format';
-import { forgetToken } from '@/utils/session';
+import { currentSession, forgetToken } from '@/utils/session';
 
 // Matches the server's resend cooldown.
 const RESEND_SECONDS = 30;
@@ -23,9 +23,11 @@ const backToLogin = () => (router.canGoBack() ? router.back() : router.replace('
 
 export default function ForgotPasswordScreen() {
   // Whatever was already typed on the login screen.
-  const params = useLocalSearchParams<{ email?: string }>();
+  const params = useLocalSearchParams<{ name?: string; email?: string }>();
+  // Opened from the profile screen rather than from login.
+  const [signedIn] = useState(() => currentSession() !== null);
   const [step, setStep] = useState<(typeof STEPS)[number]>('details');
-  const [name, setName] = useState('');
+  const [name, setName] = useState(params.name ?? '');
   const [email, setEmail] = useState(params.email ?? '');
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
@@ -126,7 +128,11 @@ export default function ForgotPasswordScreen() {
         if (result.ok) {
           // Any remembered sign-in on this device predates the new password.
           await forgetToken();
-          backToLogin();
+          if (!signedIn) backToLogin();
+          else {
+            if (router.canDismiss()) router.dismissAll();
+            router.replace('/');
+          }
         } else if (result.code === 'invalid_password') {
           setErrors({ password: result.message });
         } else if (result.code === 'invalid_reset_token') {
@@ -147,7 +153,7 @@ export default function ForgotPasswordScreen() {
           <View key={s} style={[styles.bar, i <= STEPS.indexOf(step) && styles.barOn]} />
         ))}
       </View>
-      <Text style={authStyles.title}>{TITLES[step]}</Text>
+      <Text style={authStyles.title}>{signedIn && step === 'details' ? 'Change password' : TITLES[step]}</Text>
       {notice && <Text style={authStyles.notice}>{notice}</Text>}
 
       {step === 'details' && (
@@ -273,14 +279,15 @@ export default function ForgotPasswordScreen() {
             returnKeyType="go"
             onSubmitEditing={savePassword}
           />
-          <AuthButton label="Reset password" onPress={savePassword} busy={busy} />
+          {signedIn && <Text style={styles.intro}>You will need to log in again with the new password.</Text>}
+          <AuthButton label={signedIn ? 'Change password' : 'Reset password'} onPress={savePassword} busy={busy} />
         </>
       )}
 
       <View style={authStyles.linkRow}>
-        <Text style={authStyles.text}>Remembered it?</Text>
+        <Text style={authStyles.text}>{signedIn ? 'Changed your mind?' : 'Remembered it?'}</Text>
         <Pressable onPress={backToLogin} hitSlop={12} accessibilityRole="button">
-          <Text style={authStyles.link}>Log in</Text>
+          <Text style={authStyles.link}>{signedIn ? 'Go back' : 'Log in'}</Text>
         </Pressable>
       </View>
     </AuthShell>
