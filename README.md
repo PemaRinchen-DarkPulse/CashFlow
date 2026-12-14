@@ -1,0 +1,103 @@
+# Cash Flow
+
+A personal money manager: a mobile app built with Expo (React Native) and a Spring Boot API backed by MongoDB.
+
+## What works today
+
+| Area | State |
+|---|---|
+| Sign up with an emailed 6-digit code | Connected to the server |
+| Log in, "Remember Me", log out | Connected to the server |
+| Forgot password with an emailed 6-digit code | Connected to the server |
+| Home, Budget, Transaction, Ledger | Screens work on sample data held in memory. Nothing is saved to the server, and changes are lost when the app restarts |
+| Profile | Placeholder with a Log out button |
+| Google sign-in | Button only, not connected yet |
+
+## Project layout
+
+```
+mobile/    Expo app (screens in src/app, shared components in src/components)
+server/    Spring Boot API
+context/   Older design notes, written for an earlier Node backend. Where they differ from the code, trust the code
+```
+
+## Requirements
+
+- JDK 25 or newer
+- Node.js and npm
+- A MongoDB database (local or Atlas)
+- A [Brevo](https://www.brevo.com) account with an API key and a verified sender address, for the emailed codes
+- A phone with Expo Go, or an Android emulator or iOS simulator
+
+## Run the server
+
+Create `server/.env`. It holds secrets and is ignored by git.
+
+```properties
+MONGO_URI=mongodb+srv://<user>:<password>@<cluster>/<database>
+JWT_SECRET=<random string of at least 32 characters>
+BREVO_API_KEY=<your Brevo API key>
+EMAIL_FROM=<verified sender address>
+# Optional
+EMAIL_FROM_NAME=CashFlow
+PORT=8080
+```
+
+Then start it:
+
+```bash
+cd server
+./mvnw spring-boot:run        # Windows PowerShell: .\mvnw spring-boot:run
+```
+
+Opening `http://localhost:8080/` should show a welcome message.
+
+## Run the app
+
+```bash
+cd mobile
+npm install
+npx expo start
+```
+
+Scan the QR code with Expo Go, or press `a` for Android or `i` for iOS.
+
+The app looks for the server on port 8080 of the computer running `expo start`, so a phone on the same Wi-Fi network needs no setup. If the server is somewhere else, or on another port, set its address before starting:
+
+```bash
+EXPO_PUBLIC_API_URL=https://api.example.com npx expo start
+```
+
+In PowerShell:
+
+```powershell
+$env:EXPO_PUBLIC_API_URL = "https://api.example.com"; npx expo start
+```
+
+## API
+
+All requests and responses are JSON. Errors look like `{ "error": "<code>", "message": "<text>" }`.
+
+| Method and path | Body | Returns |
+|---|---|---|
+| `GET /` | | Welcome message |
+| `POST /api/auth/register/start` | `name`, `email` | Emails a code |
+| `POST /api/auth/register/verify` | `email`, `code` | `otpToken` |
+| `POST /api/auth/register/complete` | `otpToken`, `password` | `user`, `token`, `expiresAt` |
+| `POST /api/auth/login` | `email`, `password` | `user`, `token`, `expiresAt` |
+| `GET /api/auth/me` | | `user` (needs `Authorization: Bearer <token>`) |
+| `POST /api/auth/password/start` | `name`, `email` | Emails a code |
+| `POST /api/auth/password/verify` | `email`, `code` | `resetToken` |
+| `POST /api/auth/password/complete` | `resetToken`, `password` | `ok` |
+
+- Codes last 10 minutes, allow 5 tries and can be resent after 30 seconds.
+- Passwords are 8 to 72 characters and stored as BCrypt hashes.
+- Sessions last 1 day. Resetting a password does not end sessions already open.
+- Rate limits are kept in memory, so they reset when the server restarts.
+
+## Checks
+
+```bash
+cd server && ./mvnw test      # no database or email account needed
+cd mobile && npx tsc --noEmit && npx expo lint
+```
