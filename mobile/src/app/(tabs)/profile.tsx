@@ -1,22 +1,28 @@
 import { Ionicons } from '@expo/vector-icons';
+import Constants from 'expo-constants';
 import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ComponentProps, useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ProfileCover } from '@/components/profile-cover';
+import { Account, AccountsSection, AccountsSkeleton, NewAccount } from '@/components/accounts-section';
+import { ProfileCover, ProfileCoverSkeleton } from '@/components/profile-cover';
+import { Skeleton, SkeletonGroup } from '@/components/skeleton';
 import { Colors } from '@/constants/theme';
 import { api, User } from '@/utils/api';
-import { SHORT_MONTHS } from '@/utils/date';
+import { confirm } from '@/utils/confirm';
+import { daysBetween, startOfDay } from '@/utils/date';
+import { formatNu } from '@/utils/format';
 import { PhotoKind, pickPhoto } from '@/utils/photos';
 import { currentSession, forgetToken, rememberedToken, setSession } from '@/utils/session';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
-function memberSince(createdAt: string) {
-  const d = new Date(createdAt);
-  return Number.isNaN(d.getTime()) || d.getTime() === 0 ? '—' : `${SHORT_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+// Calendar days since the account was made, counting the first one.
+function daysJoined(createdAt: string) {
+  const joined = Date.parse(createdAt);
+  return joined > 0 ? String(daysBetween(startOfDay(new Date(joined)), startOfDay(new Date())) + 1) : '—';
 }
 
 async function signOut() {
@@ -25,48 +31,83 @@ async function signOut() {
 }
 
 function confirmSignOut() {
-  const message = 'You will need your password to sign in again.';
-  // Alert does nothing on web.
-  if (Platform.OS === 'web') {
-    if (window.confirm(`Log out?\n${message}`)) signOut();
-  } else {
-    Alert.alert('Log out?', message, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Log out', style: 'destructive', onPress: signOut },
-    ]);
-  }
+  confirm('Log out?', 'You will need your password to sign in again.', 'Log out', signOut);
 }
 
-const SHORTCUTS: { label: string; href: '/budget' | '/goals' | '/transaction'; icon: IconName; color: string }[] = [
-  { label: 'Budget', href: '/budget', icon: 'pie-chart', color: Colors.purple },
-  { label: 'Ledger', href: '/goals', icon: 'wallet', color: Colors.pink },
-  { label: 'Transaction', href: '/transaction', icon: 'swap-horizontal', color: Colors.orange },
-];
+function showAbout() {
+  const title = 'Cash Flow';
+  const message = `Version ${Constants.expoConfig?.version ?? '—'}\nMade by Pema Rinchen`;
+  // Alert does nothing on web.
+  if (Platform.OS === 'web') window.alert(`${title}\n${message}`);
+  else Alert.alert(title, message);
+}
+
+function Stat({ value, label, first }: { value: string; label: string; first?: boolean }) {
+  return (
+    <View style={[styles.stat, first ? styles.statWide : styles.statDivider]}>
+      <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
+      <Text style={styles.statLabel}>{label}</Text>
+    </View>
+  );
+}
+
+// Stands in for the screen's top half while the account is being fetched.
+function ProfileSkeleton({ topInset }: { topInset: number }) {
+  return (
+    <SkeletonGroup label="Loading profile">
+      <ProfileCoverSkeleton topInset={topInset} />
+      <View style={styles.inset}>
+        <View style={styles.identity}>
+          <Skeleton width={180} height={28} />
+          <Skeleton width={220} height={16} style={styles.skeletonLine} />
+        </View>
+        <View style={styles.stats}>
+          {[0, 1, 2].map((i) => (
+            <View key={i} style={[styles.stat, i === 0 ? styles.statWide : styles.statDivider]}>
+              <Skeleton width="70%" height={16} />
+              <Skeleton width="50%" height={12} style={styles.skeletonLine} />
+            </View>
+          ))}
+        </View>
+        <AccountsSkeleton />
+      </View>
+    </SkeletonGroup>
+  );
+}
 
 function Row({
   icon,
   label,
+  sub,
+  color = Colors.purple,
   onPress,
   danger,
   first,
 }: {
   icon: IconName;
   label: string;
+  sub?: string;
+  color?: string;
   onPress: () => void;
   danger?: boolean;
   first?: boolean;
 }) {
-  const color = danger ? Colors.red : Colors.purple;
+  const tone = danger ? Colors.red : color;
   return (
     <Pressable
       style={({ pressed }) => [styles.row, !first && styles.divider, pressed && styles.pressed]}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}>
-      <View style={[styles.rowIcon, { backgroundColor: danger ? `${Colors.red}18` : Colors.tint }]}>
-        <Ionicons name={icon} size={18} color={color} />
+      <View style={[styles.rowIcon, { backgroundColor: `${tone}1F` }]}>
+        <Ionicons name={icon} size={20} color={tone} />
       </View>
-      <Text style={[styles.rowText, danger && { color }]}>{label}</Text>
+      <View style={styles.rowBody}>
+        <Text style={[styles.rowText, danger && { color: tone }]}>{label}</Text>
+        {!!sub && <Text style={styles.rowSub}>{sub}</Text>}
+      </View>
       <Ionicons name="chevron-forward" size={18} color={Colors.inactive} />
     </Pressable>
   );
@@ -80,7 +121,12 @@ export default function ProfileScreen() {
   const [uploading, setUploading] = useState<PhotoKind | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  // null until the first fetch finishes.
+  const [accounts, setAccounts] = useState<Account[] | null>(null);
+  const [accountError, setAccountError] = useState<string | null>(null);
   const { top } = useSafeAreaInsets();
+  const balance = (accounts ?? []).reduce((sum, a) => sum + a.balance, 0);
 
   useFocusEffect(
     useCallback(() => {
@@ -97,7 +143,10 @@ export default function ProfileScreen() {
         if (cancelled) return;
         if (!token) return router.replace('/');
 
-        const result = await api<{ user: User }>('/api/auth/me', { token });
+        const [result, saved] = await Promise.all([
+          api<{ user: User }>('/api/auth/me', { token }),
+          api<{ accounts: Account[] }>('/api/accounts', { token }),
+        ]);
         if (cancelled) return;
         if (result.ok) {
           setSession(token, result.data.user);
@@ -105,7 +154,13 @@ export default function ProfileScreen() {
           setError(null);
         } else if (result.code === 'invalid_session' || result.code === 'no_session') {
           await signOut();
+          return;
         } else setError(result.message);
+
+        if (saved.ok) {
+          setAccounts(saved.data.accounts);
+          setAccountError(null);
+        } else if (result.ok) setAccountError(saved.message);
       })();
       return () => {
         cancelled = true;
@@ -117,6 +172,30 @@ export default function ProfileScreen() {
   const retry = () => {
     setError(null);
     setAttempt((n) => n + 1);
+  };
+
+  const addAccount = async (account: NewAccount) => {
+    const token = currentSession()?.token;
+    if (!token) return 'Sign in again to add an account.';
+    const result = await api<{ account: Account }>('/api/accounts', { body: account, token });
+    if (result.ok) {
+      setAccounts((list) => [...(list ?? []), result.data.account]);
+      return null;
+    }
+    if (result.code === 'invalid_session' || result.code === 'no_session') await signOut();
+    return result.message;
+  };
+
+  const removeAccount = async (account: Account) => {
+    const token = currentSession()?.token;
+    if (!token) return;
+    setAccountError(null);
+    const result = await api<null>(`/api/accounts/${account.id}`, { method: 'DELETE', token });
+    // Already gone on the server is as good as deleted.
+    if (result.ok || result.code === 'account_not_found') {
+      setAccounts((list) => (list ?? []).filter((a) => a.id !== account.id));
+    } else if (result.code === 'invalid_session' || result.code === 'no_session') await signOut();
+    else setAccountError(result.message);
   };
 
   const changePhoto = async (kind: PhotoKind) => {
@@ -148,9 +227,13 @@ export default function ProfileScreen() {
 
   return (
     <View style={styles.safe}>
-      {/* The cover reaches behind the status bar, so its icons turn light while this tab is open. */}
-      {focused && user && <StatusBar style="light" />}
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      {/* A cover photo reaches behind the status bar, so its icons turn light over it. */}
+      {focused && !scrolled && user?.cover && <StatusBar style="light" />}
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={(e) => setScrolled(e.nativeEvent.contentOffset.y > 8)}>
         {user ? (
           <>
             <ProfileCover user={user} topInset={top} uploading={uploading} onPickPhoto={changePhoto} />
@@ -161,16 +244,14 @@ export default function ProfileScreen() {
               <Text style={styles.email} numberOfLines={1} selectable>
                 {user.email}
               </Text>
-              <View style={styles.pill}>
-                <Ionicons name="calendar-outline" size={13} color={Colors.purple} />
-                <Text style={styles.pillText}>Member since {memberSince(user.createdAt)}</Text>
-              </View>
             </View>
           </>
-        ) : (
+        ) : error ? (
           <Text style={[styles.title, styles.inset, { paddingTop: top }]} accessibilityRole="header">
             Profile
           </Text>
+        ) : (
+          <ProfileSkeleton topInset={top} />
         )}
 
         <View style={styles.inset}>
@@ -194,35 +275,51 @@ export default function ProfileScreen() {
             </View>
           )}
 
-          {user ? (
-            <View style={styles.shortcuts}>
-              {SHORTCUTS.map((item) => (
-                <Pressable
-                  key={item.href}
-                  style={({ pressed }) => [styles.shortcut, pressed && styles.pressed]}
-                  onPress={() => router.navigate(item.href)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Open ${item.label}`}>
-                  <View style={[styles.shortcutIcon, { backgroundColor: `${item.color}1F` }]}>
-                    <Ionicons name={item.icon} size={22} color={item.color} />
-                  </View>
-                  <Text style={styles.shortcutText} numberOfLines={1}>
-                    {item.label}
-                  </Text>
-                </Pressable>
-              ))}
+          {accountError && (
+            <View style={styles.error} accessibilityRole="alert">
+              <Ionicons name="cloud-offline-outline" size={20} color={Colors.red} />
+              <Text style={styles.errorText}>{accountError}</Text>
+              <Pressable onPress={retry} hitSlop={12} accessibilityRole="button">
+                <Text style={styles.retry}>Try again</Text>
+              </Pressable>
             </View>
-          ) : (
-            !error && <ActivityIndicator style={styles.loading} size="large" color={Colors.purple} />
           )}
 
-          <Text style={styles.sectionTitle}>Account</Text>
+          {user && (
+            <>
+              <View style={styles.stats}>
+                <Stat value={formatNu(balance, 2)} label="Net balance" first />
+                <Stat value={accounts ? String(accounts.length) : '—'} label="Accounts" />
+                <Stat value={daysJoined(user.createdAt)} label="Days joined" />
+              </View>
+              {accounts ? (
+                <AccountsSection accounts={accounts} onAdd={addAccount} onRemove={removeAccount} />
+              ) : (
+                !accountError && <AccountsSkeleton />
+              )}
+            </>
+          )}
+
+          <Text style={styles.sectionTitle} accessibilityRole="header">
+            More
+          </Text>
           <View style={styles.panel}>
-            {user && <Row icon="lock-closed-outline" label="Change password" onPress={changePassword} first />}
-            <Row icon="log-out-outline" label="Log out" onPress={confirmSignOut} danger first={!user} />
+            <Row
+              icon="pie-chart-outline"
+              label="Manage budgets"
+              color={Colors.orange}
+              onPress={() => router.navigate('/budget')}
+              first
+            />
+            <Row icon="flag-outline" label="Goals & dues" color={Colors.pink} onPress={() => router.navigate('/goals')} />
+            {user && <Row icon="lock-closed-outline" label="Change password" onPress={changePassword} />}
+            <Row icon="heart-outline" label="About Cash Flow" sub="Made by Pema Rinchen" onPress={showAbout} />
+            <Row icon="log-out-outline" label="Log out" onPress={confirmSignOut} danger />
           </View>
         </View>
       </ScrollView>
+      {/* Keeps scrolled content from running into the clock and battery. */}
+      {scrolled && <View style={[styles.statusFill, { height: top }]} />}
     </View>
   );
 }
@@ -230,23 +327,24 @@ export default function ProfileScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.bg },
   scroll: { paddingBottom: 24 },
+  statusFill: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: Colors.bg },
   inset: { paddingHorizontal: 20 },
   title: { marginTop: 8, fontSize: 24, fontWeight: '700', color: Colors.text },
-  loading: { marginVertical: 48 },
+  skeletonLine: { marginTop: 8 },
   error: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
     marginTop: 16,
-    padding: 14,
-    borderRadius: 14,
+    padding: 16,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: `${Colors.red}55`,
     backgroundColor: Colors.card,
   },
   errorText: { flex: 1, fontSize: 13, color: Colors.text },
   retry: { fontSize: 13, fontWeight: '700', color: Colors.purple },
-  sectionTitle: { marginTop: 24, marginBottom: 12, fontSize: 15, fontWeight: '700', color: Colors.text },
+  sectionTitle: { marginTop: 28, marginBottom: 12, fontSize: 20, fontWeight: '700', color: Colors.text },
   panel: {
     paddingHorizontal: 16,
     borderRadius: 20,
@@ -254,43 +352,29 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     backgroundColor: Colors.card,
   },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 12 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 72, paddingVertical: 16 },
   divider: { borderTopWidth: 1, borderTopColor: Colors.track },
   pressed: { opacity: 0.7 },
-  rowIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.tint,
-  },
-  rowText: { flex: 1, fontSize: 14, fontWeight: '600', color: Colors.text },
-  identity: { alignItems: 'center', marginTop: 10 },
-  name: { fontSize: 22, fontWeight: '700', textAlign: 'center', color: Colors.text },
-  email: { marginTop: 2, fontSize: 13, color: Colors.muted },
-  pill: {
+  rowIcon: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  rowBody: { flex: 1 },
+  rowText: { fontSize: 15, fontWeight: '600', color: Colors.text },
+  rowSub: { marginTop: 4, fontSize: 12, color: Colors.muted },
+  identity: { alignItems: 'center', marginTop: 12 },
+  name: { fontSize: 28, fontWeight: '700', textAlign: 'center', color: Colors.text },
+  email: { marginTop: 4, fontSize: 15, color: Colors.muted },
+  stats: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: Colors.tint,
-  },
-  pillText: { fontSize: 12, fontWeight: '600', color: Colors.purple },
-  shortcuts: { flexDirection: 'row', gap: 12, marginTop: 20 },
-  shortcut: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 14,
-    borderRadius: 20,
+    marginTop: 20,
+    paddingVertical: 16,
+    borderRadius: 24,
     borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.card,
   },
-  shortcutIcon: { width: 44, height: 44, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  shortcutText: { fontSize: 12, fontWeight: '600', color: Colors.text },
+  stat: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  // The balance is the longest of the three.
+  statWide: { flex: 1.4 },
+  statDivider: { borderLeftWidth: 1, borderLeftColor: Colors.track },
+  statValue: { fontSize: 16, fontWeight: '700', color: Colors.text },
+  statLabel: { marginTop: 4, fontSize: 12, color: Colors.muted },
 });

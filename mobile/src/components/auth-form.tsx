@@ -8,6 +8,7 @@ import {
   Text,
   TextInput,
   TextInputProps,
+  TextStyle,
   View,
   ViewStyle,
 } from 'react-native';
@@ -24,9 +25,10 @@ type FieldProps = TextInputProps & {
   password?: boolean;
   ref?: Ref<InputRef>;
   containerStyle?: StyleProp<ViewStyle>;
+  inputStyle?: StyleProp<TextStyle>;
 };
 
-export function AuthField({ label, error, password, ref, containerStyle, ...input }: FieldProps) {
+export function AuthField({ label, error, password, ref, containerStyle, inputStyle, ...input }: FieldProps) {
   const [visible, setVisible] = useState(false);
 
   return (
@@ -35,7 +37,7 @@ export function AuthField({ label, error, password, ref, containerStyle, ...inpu
       <View>
         <TextInput
           ref={ref}
-          style={[styles.field, password && styles.passwordField, error && styles.fieldError]}
+          style={[styles.field, password && styles.passwordField, error && styles.fieldError, inputStyle]}
           placeholderTextColor={Colors.muted}
           secureTextEntry={password && !visible}
           autoCapitalize={password ? 'none' : input.autoCapitalize}
@@ -150,8 +152,8 @@ const styles = StyleSheet.create({
   label: { fontSize: 14, lineHeight: 16, fontWeight: '500', color: Colors.text },
   field: {
     height: 44,
-    marginTop: 6,
-    paddingHorizontal: 14,
+    marginTop: 8,
+    paddingHorizontal: 16,
     paddingVertical: 0,
     borderWidth: 1,
     borderColor: Colors.inactive,
@@ -160,15 +162,15 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: Colors.text,
   },
-  passwordField: { paddingRight: 46 },
+  passwordField: { paddingRight: 48 },
   fieldError: { borderColor: Colors.red },
   errorText: { marginTop: 4, fontSize: 12, lineHeight: 16, color: Colors.red },
-  eye: { position: 'absolute', right: 0, top: 6, width: 46, height: 44, alignItems: 'center', justifyContent: 'center' },
+  eye: { position: 'absolute', right: 0, top: 8, width: 48, height: 44, alignItems: 'center', justifyContent: 'center' },
 
   action: {
     height: 44,
     flexDirection: 'row',
-    gap: 10,
+    gap: 8,
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',

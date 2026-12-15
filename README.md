@@ -10,7 +10,7 @@ A personal money manager: a mobile app built with Expo (React Native) and a Spri
 | Log in, "Remember Me", log out | Connected to the server |
 | Forgot password with an emailed 6-digit code | Connected to the server |
 | Home, Budget, Transaction, Ledger | Screens work on sample data held in memory. Nothing is saved to the server, and changes are lost when the app restarts |
-| Profile: account details, profile and cover photos, change password, log out | Connected to the server. Name and email cannot be edited yet |
+| Profile: account details, profile and cover photos, change password, log out | Connected to the server. Name and email cannot be edited yet. The accounts list and net balance are sample data held in memory |
 | Google sign-in | Button only, not connected yet |
 
 ## Project layout

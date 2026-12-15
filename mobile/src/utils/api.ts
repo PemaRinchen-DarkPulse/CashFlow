@@ -21,16 +21,16 @@ const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? `http://${host}:8080`;
 // Longer than the server waits on the email provider, so its answer is not cut off.
 const TIMEOUT_MS = 25_000;
 
-// POSTs when there is a body, otherwise GETs. Never throws.
+// POSTs when there is a body, otherwise GETs, unless a method is given. Never throws.
 export async function api<T>(
   path: string,
-  { body, token }: { body?: object; token?: string } = {},
+  { body, token, method }: { body?: object; token?: string; method?: 'PATCH' | 'DELETE' } = {},
 ): Promise<ApiResult<T>> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     const response = await fetch(`${BASE_URL}${path}`, {
-      method: body ? 'POST' : 'GET',
+      method: method ?? (body ? 'POST' : 'GET'),
       headers: {
         ...(body && { 'Content-Type': 'application/json' }),
         ...(token && { Authorization: `Bearer ${token}` }),
@@ -38,6 +38,8 @@ export async function api<T>(
       body: body && JSON.stringify(body),
       signal: controller.signal,
     });
+    // A 204 has no body.
+    if (response.status === 204) return { ok: true, data: null as T };
     const data = await response.json().catch(() => null);
     if (response.ok && data) return { ok: true, data };
     return {
