@@ -41,15 +41,20 @@ async function signOut() {
 }
 
 const ICON_OPTIONS: { icon: IconName; color: string }[] = [
-  { icon: 'cart', color: Colors.purple },
+  // Personal spending.
+  { icon: 'person', color: Colors.purple },
   { icon: 'car', color: Colors.lightPurple },
   { icon: 'restaurant', color: Colors.pink },
-  { icon: 'film', color: Colors.orange },
-  { icon: 'flash', color: '#2F80ED' },
-  { icon: 'medkit', color: Colors.green },
-  { icon: 'school', color: '#8E5BD8' },
-  { icon: 'gift', color: '#E0577A' },
-  { icon: 'airplane', color: '#1BA3B8' },
+  // Personal spending.
+  { icon: 'wallet', color: Colors.orange },
+  // Utility bills, then subscriptions.
+  { icon: 'bulb', color: Colors.green },
+  { icon: 'card', color: '#2F80ED' },
+  // Emergency fund.
+  { icon: 'shield-checkmark', color: Colors.red },
+  { icon: 'flag', color: '#E0577A' },
+  // Phone and internet.
+  { icon: 'wifi', color: '#1BA3B8' },
   { icon: 'home', color: '#C2793B' },
 ];
 
@@ -446,8 +451,8 @@ function BudgetForm({
             keyboardType="numeric"
             maxLength={12}
             inputStyle={formStyles.curved}
+            // Done only closes the keyboard; saving happens from the button alone.
             returnKeyType="done"
-            onSubmitEditing={submit}
             onFocus={() => track(limitRef)}
           />
 
@@ -514,7 +519,8 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.bg },
   pressed: { opacity: 0.7 },
   disabled: { opacity: 0.4 },
-  scroll: { paddingHorizontal: 20, paddingBottom: 32 },
+  // The last card adds its own 12 below, so this totals the 24 that Home leaves above the dock.
+  scroll: { paddingHorizontal: 20, paddingBottom: 12 },
 
   skeletonSummary: { marginTop: 12 },
   skeletonItem: { marginTop: 12 },
