@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.Optional;
 
+import com.cashflow.server.storage.Jpeg;
 import com.cashflow.server.storage.PhotoStorage;
 import com.cashflow.server.user.StoredImage;
 import com.cashflow.server.user.User;
@@ -111,7 +112,7 @@ class PhotoTests {
 	void onlySmallJpegsAreAccepted() throws Exception {
 		upload("avatar", "bm90IGEgcGhvdG8=").andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.error").value("invalid_image"));
-		upload("avatar", "A".repeat(PhotoController.MAX_BYTES * 2)).andExpect(status().isBadRequest())
+		upload("avatar", "A".repeat(Jpeg.MAX_BYTES * 2)).andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.error").value("image_too_large"));
 		upload("banner", JPEG).andExpect(status().isNotFound());
 

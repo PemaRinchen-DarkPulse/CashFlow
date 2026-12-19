@@ -107,13 +107,14 @@ class SignUpTests {
 
 		doAnswer(call -> {
 			NewUser u = call.getArgument(0);
-			return new NewUser("new-id", u.name(), u.email(), u.passwordHash(), u.emailVerifiedAt(), u.createdAt(),
+			return new NewUser("new-id", u.name(), u.email(), u.pinHash(), u.emailVerifiedAt(), u.createdAt(),
 					u.updatedAt());
 		}).when(mongo).insert(any(NewUser.class));
-		String session = register("complete", "{\"otpToken\":\"" + pass + "\",\"password\":\"long-enough\"}")
+		String session = register("complete", "{\"otpToken\":\"" + pass + "\",\"pin\":\"123456\"}")
 			.andExpect(status().isCreated())
 			.andExpect(jsonPath("$.user.email").value("new@example.com"))
-			.andExpect(jsonPath("$.user.passwordHash").doesNotExist())
+			.andExpect(jsonPath("$.user.pinHash").doesNotExist())
+			.andExpect(jsonPath("$.user.pinIsDefault").value(false))
 			.andReturn()
 			.getResponse()
 			.getContentAsString();
@@ -135,7 +136,7 @@ class SignUpTests {
 			.andExpect(jsonPath("$.error").value("email_taken"));
 		register("verify", "{\"email\":\"new@example.com\",\"code\":\"123456\"}").andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.error").value("code_expired"));
-		register("complete", "{\"otpToken\":\"junk\",\"password\":\"long-enough\"}")
+		register("complete", "{\"otpToken\":\"junk\",\"pin\":\"123456\"}")
 			.andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.error").value("invalid_otp_token"));
 	}

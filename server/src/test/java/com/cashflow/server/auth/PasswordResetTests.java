@@ -83,7 +83,7 @@ class PasswordResetTests {
 	}
 
 	@Test
-	void emailedCodeLetsThePasswordBeChangedOnce() throws Exception {
+	void emailedCodeLetsThePinBeChangedOnce() throws Exception {
 		call("password/start", "{\"name\":\" pat \",\"email\":\" Pat@Example.com \"}").andExpect(status().isCreated());
 
 		ArgumentCaptor<String> code = ArgumentCaptor.forClass(String.class);
@@ -106,18 +106,18 @@ class PasswordResetTests {
 		// The reset pass works neither as a session nor as a sign-up pass.
 		mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + pass))
 			.andExpect(status().isUnauthorized());
-		call("register/complete", "{\"otpToken\":\"" + pass + "\",\"password\":\"long-enough\"}")
+		call("register/complete", "{\"otpToken\":\"" + pass + "\",\"pin\":\"123456\"}")
 			.andExpect(jsonPath("$.error").value("invalid_otp_token"));
 
 		passwordUpdateMatches(1);
-		String change = "{\"resetToken\":\"" + pass + "\",\"password\":\"brand-new-one\"}";
+		String change = "{\"resetToken\":\"" + pass + "\",\"pin\":\"482193\"}";
 		call("password/complete", change).andExpect(status().isOk());
 
 		ArgumentCaptor<UpdateDefinition> update = ArgumentCaptor.forClass(UpdateDefinition.class);
 		verify(mongo).updateFirst(any(Query.class), update.capture(), eq(NewUser.class));
 		String hash = update.getValue().getUpdateObject().get("$set", org.bson.Document.class)
-			.getString("passwordHash");
-		assertTrue(passwords.matches("brand-new-one", hash));
+			.getString("pinHash");
+		assertTrue(passwords.matches("482193", hash));
 
 		// A used pass no longer matches the account.
 		passwordUpdateMatches(0);
@@ -138,7 +138,7 @@ class PasswordResetTests {
 
 		for (String pass : new String[] { "junk", tokens.signUpPass("pat@example.com", "Pat"),
 				tokens.session("7").token() }) {
-			call("password/complete", "{\"resetToken\":\"" + pass + "\",\"password\":\"long-enough\"}")
+			call("password/complete", "{\"resetToken\":\"" + pass + "\",\"pin\":\"123456\"}")
 				.andExpect(jsonPath("$.error").value("invalid_reset_token"));
 		}
 	}

@@ -25,6 +25,11 @@ class RateLimiter {
 
 	private final Map<String, Attempts> byCaller = new ConcurrentHashMap<>();
 
+	/** Forgets the attempts so far, such as once the right credential was given. */
+	void clear(String action, String address) {
+		byCaller.remove(action + " " + address);
+	}
+
 	void check(String action, String address, int max) {
 		Instant now = Instant.now();
 		byCaller.values().removeIf(attempts -> attempts.resetsAt().isBefore(now));

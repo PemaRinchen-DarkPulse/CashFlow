@@ -50,7 +50,7 @@ export function AuthField({ label, error, password, ref, containerStyle, inputSt
             style={styles.eye}
             onPress={() => setVisible((v) => !v)}
             accessibilityRole="button"
-            accessibilityLabel={visible ? 'Hide password' : 'Show password'}>
+            accessibilityLabel={visible ? 'Hide PIN' : 'Show PIN'}>
             <Ionicons name={visible ? 'eye-off-outline' : 'eye-outline'} size={22} color={Colors.muted} />
           </Pressable>
         )}

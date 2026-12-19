@@ -40,8 +40,8 @@ class ServerApplicationTests {
 	UserRepository users;
 
 	private void givenUser() {
-		User user = new User("abc123", "Test User", "test@example.com", passwords.encode("correct-horse"),
-				Instant.parse("2026-01-01T00:00:00Z"), null, null);
+		User user = new User("abc123", "Test User", "test@example.com", null,
+				Instant.parse("2026-01-01T00:00:00Z"), null, null, passwords.encode("482193"));
 		when(users.findByEmail("test@example.com")).thenReturn(Optional.of(user));
 		when(users.findById("abc123")).thenReturn(Optional.of(user));
 	}
@@ -58,11 +58,12 @@ class ServerApplicationTests {
 	void loginReturnsATokenThatOpensMe() throws Exception {
 		givenUser();
 
-		String body = login("10.0.0.1", "{\"email\":\" Test@Example.com \",\"password\":\"correct-horse\"}")
+		String body = login("10.0.0.1", "{\"email\":\" Test@Example.com \",\"pin\":\"482193\"}")
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.user.id").value("abc123"))
 			.andExpect(jsonPath("$.user.createdAt").value("2026-01-01T00:00:00Z"))
-			.andExpect(jsonPath("$.user.passwordHash").doesNotExist())
+			.andExpect(jsonPath("$.user.pinHash").doesNotExist())
+			.andExpect(jsonPath("$.user.pinIsDefault").value(false))
 			.andExpect(jsonPath("$.expiresAt").isString())
 			.andReturn()
 			.getResponse()
@@ -75,11 +76,11 @@ class ServerApplicationTests {
 	}
 
 	@Test
-	void wrongPasswordAndUnknownEmailAnswerTheSame() throws Exception {
+	void wrongPinAndUnknownEmailAnswerTheSame() throws Exception {
 		givenUser();
 
-		for (String json : new String[] { "{\"email\":\"test@example.com\",\"password\":\"wrong-password\"}",
-				"{\"email\":\"nobody@example.com\",\"password\":\"correct-horse\"}" }) {
+		for (String json : new String[] { "{\"email\":\"test@example.com\",\"pin\":\"000001\"}",
+				"{\"email\":\"nobody@example.com\",\"pin\":\"482193\"}" }) {
 			login("10.0.0.2", json).andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.error").value("bad_credentials"));
 		}
@@ -89,10 +90,11 @@ class ServerApplicationTests {
 	void badInputIsRejected() throws Exception {
 		login("10.0.0.3", "{}").andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.error").value("invalid_email"));
-		login("10.0.0.3", "{\"email\":\"a@b.co\",\"password\":\"short\"}").andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.error").value("invalid_password"));
-		login("10.0.0.3", "{\"email\":\"a@b.co\",\"password\":\"" + "x".repeat(100) + "\"}")
-			.andExpect(status().isBadRequest());
+		for (String pin : new String[] { "1234", "12345", "1234567", "12a456", "      ", "" }) {
+			login("10.0.0.3", "{\"email\":\"a@b.co\",\"pin\":\"" + pin + "\"}").andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.error").value("invalid_pin"));
+		}
+		login("10.0.0.3", "{\"email\":\"a@b.co\"}").andExpect(jsonPath("$.error").value("invalid_pin"));
 		login("10.0.0.3", "not json").andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.error").value("invalid_body"));
 	}
@@ -110,7 +112,7 @@ class ServerApplicationTests {
 	void unreachableDatabaseIsReportedCleanly() throws Exception {
 		when(users.findByEmail("a@b.co")).thenThrow(new DataAccessResourceFailureException("down"));
 
-		login("10.0.0.5", "{\"email\":\"a@b.co\",\"password\":\"long-enough\"}")
+		login("10.0.0.5", "{\"email\":\"a@b.co\",\"pin\":\"123456\"}")
 			.andExpect(status().isServiceUnavailable())
 			.andExpect(jsonPath("$.error").value("db_unavailable"));
 	}
@@ -124,6 +126,63 @@ class ServerApplicationTests {
 			.andExpect(status().isUnauthorized())
 			.andExpect(jsonPath("$.error").value("invalid_session"));
 		mvc.perform(get("/")).andExpect(status().isOk());
+	}
+
+
+	@Test
+	void anAccountWithoutAPinYetOpensWithTheDefaultOne() throws Exception {
+		User fresh = new User("old1", "Old User", "old@example.com", "$2a$10$legacyHashFromTheOlderServer", Instant.now(),
+				null, null);
+		when(users.findByEmail("old@example.com")).thenReturn(Optional.of(fresh));
+
+		login("10.0.1.1", "{\"email\":\"old@example.com\",\"pin\":\"000000\"}").andExpect(status().isOk())
+			.andExpect(jsonPath("$.user.pinIsDefault").value(true));
+		login("10.0.1.1", "{\"email\":\"old@example.com\",\"pin\":\"123456\"}").andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.error").value("bad_credentials"));
+	}
+
+	@Test
+	void onceAPinIsSetTheDefaultNoLongerWorks() throws Exception {
+		givenUser();
+
+		login("10.0.1.2", "{\"email\":\"test@example.com\",\"pin\":\"000000\"}").andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.error").value("bad_credentials"));
+	}
+
+	/** An account of its own with the PIN 482193, so a lockout in one test cannot reach another. */
+	private void givenOwnAccount(String email) {
+		when(users.findByEmail(email)).thenReturn(Optional.of(
+				new User("own-" + email, "Own", email, null, Instant.now(), null, null, passwords.encode("482193"))));
+	}
+
+	@Test
+	void anAccountLocksAfterFiveWrongTriesEvenFromOtherAddresses() throws Exception {
+		givenOwnAccount("locked@example.com");
+
+		for (int i = 0; i < 5; i++) {
+			login("10.0.2." + i, "{\"email\":\"locked@example.com\",\"pin\":\"99999" + i + "\"}")
+				.andExpect(status().isUnauthorized());
+		}
+		// A sixth try, from yet another address, is refused even with the right PIN.
+		login("10.0.2.99", "{\"email\":\"locked@example.com\",\"pin\":\"482193\"}")
+			.andExpect(status().isTooManyRequests())
+			.andExpect(jsonPath("$.error").value("rate_limited"));
+	}
+
+	@Test
+	void aRightPinClearsTheCountOfWrongTries() throws Exception {
+		givenOwnAccount("clears@example.com");
+
+		for (int i = 0; i < 4; i++) {
+			login("10.0.3.1", "{\"email\":\"clears@example.com\",\"pin\":\"99999" + i + "\"}")
+				.andExpect(status().isUnauthorized());
+		}
+		login("10.0.3.1", "{\"email\":\"clears@example.com\",\"pin\":\"482193\"}").andExpect(status().isOk());
+		// Four more wrong tries would have tipped it over if the first four still counted.
+		for (int i = 0; i < 4; i++) {
+			login("10.0.3.2", "{\"email\":\"clears@example.com\",\"pin\":\"99999" + i + "\"}")
+				.andExpect(status().isUnauthorized());
+		}
 	}
 
 }

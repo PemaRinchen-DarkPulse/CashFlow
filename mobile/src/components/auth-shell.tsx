@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 const BACKDROP = '#1B2433';
 
 // Photo backdrop, brand and glass card shared by the login and sign-up screens.
-export function AuthShell({ children }: { children: ReactNode }) {
+export function AuthShell({ children, push = 0 }: { children: ReactNode; /** Extra space above the brand, to move the whole screen down. */ push?: number }) {
   // Measured after layout (so web pre-rendering matches) and only ever grows, so the photo never
   // moves or squashes when the keyboard shrinks the screen.
   const [screenH, setScreenH] = useState(0);
@@ -45,7 +45,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
           scrollEnabled={!typing}
           bounces={false}
           overScrollMode="never"
-          contentContainerStyle={[styles.scroll, { paddingTop: screenH * 0.06 }]}
+          contentContainerStyle={[styles.scroll, { paddingTop: screenH * 0.06 + push }]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           <View style={styles.brand}>

@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AuthButton, AuthField, authStyles, InputRef, useBusy } from '@/components/auth-form';
 import { AuthShell } from '@/components/auth-shell';
-import { CODE_LENGTH, CodeInput } from '@/components/code-input';
+import { CODE_LENGTH, CodeInput, PIN_LENGTH, PinField } from '@/components/code-input';
 import { Colors } from '@/constants/theme';
 import { api } from '@/utils/api';
 import { maskEmail } from '@/utils/format';
@@ -14,10 +14,10 @@ import { currentSession, forgetToken } from '@/utils/session';
 // Matches the server's resend cooldown.
 const RESEND_SECONDS = 30;
 
-const STEPS = ['details', 'code', 'password'] as const;
-const TITLES = { details: 'Forgot password', code: 'Verify email', password: 'New password' };
+const STEPS = ['details', 'code', 'pin'] as const;
+const TITLES = { details: 'Forgot PIN', code: 'Verify email', pin: 'New PIN' };
 
-type Errors = { name?: string; email?: string; code?: string; password?: string; confirm?: string };
+type Errors = { name?: string; email?: string; code?: string; pin?: string; confirm?: string };
 
 const backToLogin = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -30,16 +30,16 @@ export default function ForgotPasswordScreen() {
   const [name, setName] = useState(params.name ?? '');
   const [email, setEmail] = useState(params.email ?? '');
   const [code, setCode] = useState('');
-  const [password, setPassword] = useState('');
+  const [pin, setPin] = useState('');
   const [confirm, setConfirm] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const [resendIn, setResendIn] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const nameRef = useRef<InputRef>(null);
   const emailRef = useRef<InputRef>(null);
-  const passwordRef = useRef<InputRef>(null);
+  const pinRef = useRef<InputRef>(null);
   const confirmRef = useRef<InputRef>(null);
-  // Proof the code was right, needed to save the new password.
+  // Proof the code was right, needed to save the new PIN.
   const [resetToken, setResetToken] = useState('');
   const [busy, run] = useBusy();
 
@@ -103,38 +103,38 @@ export default function ForgotPasswordScreen() {
         });
         if (result.ok) {
           setResetToken(result.data.resetToken);
-          setPassword('');
+          setPin('');
           setConfirm('');
           setErrors({});
-          setStep('password');
+          setStep('pin');
         } else setErrors({ code: result.message });
       });
     }
   };
 
-  const savePassword = () => {
+  const savePin = () => {
     const next: Errors = {};
-    if (password.length < 8) next.password = 'Use at least 8 characters.';
-    if (!confirm) next.confirm = 'Enter your password again.';
-    else if (confirm !== password) next.confirm = 'Passwords do not match.';
+    if (!/^\d{6}$/.test(pin)) next.pin = 'Enter a 6-digit PIN.';
+    if (!confirm) next.confirm = 'Enter your PIN again.';
+    else if (confirm !== pin) next.confirm = 'PINs do not match.';
 
     setErrors(next);
-    if (next.password) passwordRef.current?.focus();
+    if (next.pin) pinRef.current?.focus();
     else if (next.confirm) confirmRef.current?.focus();
     else {
       run(async () => {
         setNotice(null);
-        const result = await api('/api/auth/password/complete', { body: { resetToken, password } });
+        const result = await api('/api/auth/password/complete', { body: { resetToken, pin } });
         if (result.ok) {
-          // Any remembered sign-in on this device predates the new password.
+          // Any remembered sign-in on this device predates the new PIN.
           await forgetToken();
           if (!signedIn) backToLogin();
           else {
             if (router.canDismiss()) router.dismissAll();
             router.replace('/');
           }
-        } else if (result.code === 'invalid_password') {
-          setErrors({ password: result.message });
+        } else if (result.code === 'invalid_pin') {
+          setErrors({ pin: result.message });
         } else if (result.code === 'invalid_reset_token') {
           setNotice('That took too long. Send a new code to try again.');
           setStep('details');
@@ -153,7 +153,7 @@ export default function ForgotPasswordScreen() {
           <View key={s} style={[styles.bar, i <= STEPS.indexOf(step) && styles.barOn]} />
         ))}
       </View>
-      <Text style={authStyles.title}>{signedIn && step === 'details' ? 'Change password' : TITLES[step]}</Text>
+      <Text style={authStyles.title}>{TITLES[step]}</Text>
       {notice && <Text style={authStyles.notice}>{notice}</Text>}
 
       {step === 'details' && (
@@ -243,44 +243,36 @@ export default function ForgotPasswordScreen() {
         </>
       )}
 
-      {step === 'password' && (
+      {step === 'pin' && (
         <>
           <View style={styles.verified}>
             <Ionicons name="checkmark-circle" size={18} color={Colors.green} />
             <Text style={styles.verifiedText}>Email verified</Text>
           </View>
-          <AuthField
-            ref={passwordRef}
-            label="New password"
-            placeholder="At least 8 characters"
-            password
-            value={password}
-            onChangeText={(value) => {
-              setPassword(value);
-              clearError('password');
+          <PinField
+            label="New PIN"
+            autoFocus
+            inputRef={pinRef}
+            value={pin}
+            error={errors.pin}
+            onChange={(value) => {
+              setPin(value);
+              clearError('pin');
+              if (value.length === PIN_LENGTH) confirmRef.current?.focus();
             }}
-            error={errors.password}
-            autoComplete="new-password"
-            returnKeyType="next"
-            onSubmitEditing={() => confirmRef.current?.focus()}
           />
-          <AuthField
-            ref={confirmRef}
-            label="Confirm password"
-            placeholder="Enter your password again"
-            password
+          <PinField
+            label="Confirm PIN"
+            inputRef={confirmRef}
             value={confirm}
-            onChangeText={(value) => {
+            error={errors.confirm}
+            onChange={(value) => {
               setConfirm(value);
               clearError('confirm');
             }}
-            error={errors.confirm}
-            autoComplete="new-password"
-            returnKeyType="go"
-            onSubmitEditing={savePassword}
           />
-          {signedIn && <Text style={styles.intro}>You will need to log in again with the new password.</Text>}
-          <AuthButton label={signedIn ? 'Change password' : 'Reset password'} onPress={savePassword} busy={busy} />
+          {signedIn && <Text style={styles.intro}>You will need to log in again with the new PIN.</Text>}
+          <AuthButton label="Reset PIN" onPress={savePin} busy={busy} />
         </>
       )}
 

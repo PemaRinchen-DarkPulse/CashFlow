@@ -22,6 +22,18 @@ export function daysBetween(from: number, to: number) {
   return Math.round((to - from) / 86_400_000);
 }
 
+// The server keeps a calendar day as "YYYY-MM-DD", read here as local midnight so no time zone can shift it.
+export function toIsoDay(ms: number) {
+  const d = new Date(ms);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
+export function fromIsoDay(day: string) {
+  const [year, month, date] = day.split('-').map(Number);
+  return new Date(year, month - 1, date).getTime();
+}
+
 export function formatDate(ms: number) {
   const d = new Date(ms);
   return `${d.getDate()} ${SHORT_MONTHS[d.getMonth()]} ${d.getFullYear()}`;

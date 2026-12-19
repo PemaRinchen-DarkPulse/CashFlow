@@ -26,7 +26,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 /**
- * Profile pictures in a private Filebase bucket. Without the FILEBASE_* settings
+ * Profile and goal pictures in a private Filebase bucket. Without the FILEBASE_* settings
  * the server still runs: uploads are refused and no picture links are given out.
  */
 @Component
@@ -74,7 +74,7 @@ public class PhotoStorage {
 			.build();
 	}
 
-	/** {@code kind} is "avatar" or "cover". Each upload gets a new key, so phones never show a stale copy. */
+	/** {@code kind} is "avatar", "cover" or "goal". Each upload gets a new key, so phones never show a stale copy. */
 	public StoredImage upload(String userId, String kind, byte[] jpeg) {
 		if (s3 == null) {
 			throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "storage_unconfigured",

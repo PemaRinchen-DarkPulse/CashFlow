@@ -10,6 +10,8 @@ export type User = {
   createdAt: string;
   avatar?: string | null;
   cover?: string | null;
+  /** True while the account still has the default PIN, 000000. */
+  pinIsDefault?: boolean;
 };
 export type Session = { user: User; token: string; expiresAt: string };
 

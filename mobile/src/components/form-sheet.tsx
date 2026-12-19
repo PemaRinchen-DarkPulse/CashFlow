@@ -7,8 +7,12 @@ import { Colors } from '@/constants/theme';
 // Forms in a pop-up sheet are rounder than the sign-in screens.
 const CURVE = 12;
 
-// Space kept between the box being typed in and the keyboard.
-const GAP = 24;
+// How far the keyboard may cover the bottom edge of the box being typed in before the form moves. The padding
+// under the text can be hidden; the text itself never is.
+const HIDDEN_OK = 16;
+
+// Tallest the sheet may be, as a share of the full screen.
+const SHEET_MAX = 0.88;
 
 /** Call from a box's onFocus, so the sheet can lift it above the keyboard. */
 export type TrackField = (input: RefObject<InputRef | null>) => void;
@@ -36,10 +40,10 @@ function useKeyboardLift() {
 
   // Should the event carry no position, the keyboard is taken to rise from the bottom of the screen.
   const keyboardTop = keyboard && (keyboard.top > 0 ? keyboard.top : fullHeight - keyboard.height);
-  const lift =
-    keyboard && keyboardTop !== null && fieldBottom !== null
-      ? Math.min(keyboard.height, Math.max(0, fieldBottom + GAP - keyboardTop))
-      : 0;
+  // The form stays still while the text is clear of the keyboard. Once it is covered, the form rises by just
+  // enough to uncover the text (leaving HIDDEN_OK of the box's edge under the keyboard), and no more.
+  const covered = keyboard && keyboardTop !== null && fieldBottom !== null ? fieldBottom - keyboardTop : 0;
+  const lift = keyboard && covered > HIDDEN_OK ? Math.min(keyboard.height, covered - HIDDEN_OK) : 0;
   useEffect(() => {
     raised.current = lift;
   });
@@ -86,7 +90,14 @@ export function FormSheet({
           ]}>
           <Pressable style={styles.backdrop} onPress={onClose} />
           {/* Lifted with a transform, so nothing in the sheet has to be laid out again. */}
-          <View style={[styles.sheet, { transform: [{ translateY: -lift }] }]}>
+          {/* The height cap is in pixels of the full screen. As a percentage it would shrink with the window
+              when the keyboard opens, squashing tall forms instead of letting the keyboard cover them. */}
+          <View
+            style={[
+              styles.sheet,
+              fullHeight > 0 && { maxHeight: Math.floor(fullHeight * SHEET_MAX) },
+              { transform: [{ translateY: -lift }] },
+            ]}>
             <View style={styles.sheetHandle} />
             {/* Not scrollable: the sheet rises above the keyboard instead of its contents scrolling. */}
             <Text style={authStyles.title} accessibilityRole="header">
@@ -111,6 +122,7 @@ const styles = StyleSheet.create({
   modalWrap: { justifyContent: 'flex-end' },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(20,20,43,0.45)' },
   sheet: {
+    // Only until the screen has been measured; after that the cap is set in pixels.
     maxHeight: '88%',
     backgroundColor: Colors.card,
     borderTopLeftRadius: 24,

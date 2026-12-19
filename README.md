@@ -9,6 +9,7 @@ A personal money manager: a mobile app built with Expo (React Native) and a Spri
 | Sign up with an emailed 6-digit code | Connected to the server |
 | Log in, "Remember Me", log out | Connected to the server |
 | Forgot password with an emailed 6-digit code | Connected to the server |
+| Goals & Debts: savings goals with a photo, money owed both ways | Connected to the server |
 | Home, Budget, Transaction, Ledger | Screens work on sample data held in memory. Nothing is saved to the server, and changes are lost when the app restarts |
 | Profile: account details, profile and cover photos, change password, log out | Connected to the server. Name and email cannot be edited yet. The accounts list and net balance are sample data held in memory |
 | Google sign-in | Button only, not connected yet |
@@ -40,7 +41,7 @@ BREVO_API_KEY=<your Brevo API key>
 EMAIL_FROM=<verified sender address>
 # Optional
 EMAIL_FROM_NAME=CashFlow
-# Profile and cover photos. Without the first three, uploading is turned off.
+# Profile, cover and goal photos. Without the first three, uploading is turned off.
 FILEBASE_ACCESS_KEY=<key>
 FILEBASE_SECRET_KEY=<secret>
 FILEBASE_BUCKET=<existing bucket name>
@@ -94,6 +95,19 @@ All requests and responses are JSON. Errors look like `{ "error": "<code>", "mes
 | `POST /api/auth/password/start` | `name`, `email` | Emails a code |
 | `POST /api/auth/password/verify` | `email`, `code` | `resetToken` |
 | `POST /api/auth/password/complete` | `resetToken`, `password` | `ok` |
+| `GET /api/goals` | | `goals` |
+| `POST /api/goals` | `name`, `total`, `due` (optional, `YYYY-MM-DD`) | `goal` |
+| `PATCH /api/goals/{id}` | any of `name`, `total`, `paid`, `due` (`""` clears it) | `goal` |
+| `DELETE /api/goals/{id}` | | Nothing (204) |
+| `POST /api/goals/{id}/photo` | `image` (base64 JPEG, up to 2 MB) | `goal` |
+| `DELETE /api/goals/{id}/photo` | | Nothing (204) |
+| `GET /api/debts` | | `debts` |
+| `POST /api/debts` | `direction` (`owe` or `owed`), `name`, `total`, `note` (optional) | `debt` |
+| `PATCH /api/debts/{id}` | any of `direction`, `name`, `total`, `paid`, `note` (`""` clears it) | `debt` |
+| `DELETE /api/debts/{id}` | | Nothing (204) |
+
+- Goal and debt routes need the token. `paid` is the new running total, not an amount to add, and can never exceed `total` (409 `paid_exceeds_total`).
+- Up to 50 goals and 200 debts per user. Recording a payment does not change any bank account balance.
 
 - Codes last 10 minutes, allow 5 tries and can be resent after 30 seconds.
 - Passwords are 8 to 72 characters and stored as BCrypt hashes.

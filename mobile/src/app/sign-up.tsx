@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AuthButton, AuthField, authStyles, GoogleOption, InputRef, useBusy } from '@/components/auth-form';
 import { AuthShell } from '@/components/auth-shell';
-import { CODE_LENGTH, CodeInput } from '@/components/code-input';
+import { CODE_LENGTH, CodeInput, PIN_LENGTH, PinField } from '@/components/code-input';
 import { Colors } from '@/constants/theme';
 import { api, Session } from '@/utils/api';
 import { maskEmail } from '@/utils/format';
@@ -14,24 +14,24 @@ import { startSession } from '@/utils/session';
 // Matches the server's resend cooldown.
 const RESEND_SECONDS = 30;
 
-const STEPS = ['details', 'code', 'password'] as const;
-const TITLES = { details: 'Create account', code: 'Verify email', password: 'Set password' };
+const STEPS = ['details', 'code', 'pin'] as const;
+const TITLES = { details: 'Create account', code: 'Verify email', pin: 'Set PIN' };
 
-type Errors = { name?: string; email?: string; code?: string; password?: string; confirm?: string };
+type Errors = { name?: string; email?: string; code?: string; pin?: string; confirm?: string };
 
 export default function SignUpScreen() {
   const [step, setStep] = useState<(typeof STEPS)[number]>('details');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
-  const [password, setPassword] = useState('');
+  const [pin, setPin] = useState('');
   const [confirm, setConfirm] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const [resendIn, setResendIn] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const nameRef = useRef<InputRef>(null);
   const emailRef = useRef<InputRef>(null);
-  const passwordRef = useRef<InputRef>(null);
+  const pinRef = useRef<InputRef>(null);
   const confirmRef = useRef<InputRef>(null);
   // Proof the code was right, traded for the account at the last step.
   const [otpToken, setOtpToken] = useState('');
@@ -99,7 +99,7 @@ export default function SignUpScreen() {
         if (result.ok) {
           setOtpToken(result.data.otpToken);
           setErrors({});
-          setStep('password');
+          setStep('pin');
         } else setErrors({ code: result.message });
       });
     }
@@ -107,24 +107,24 @@ export default function SignUpScreen() {
 
   const createAccount = () => {
     const next: Errors = {};
-    if (password.length < 8) next.password = 'Use at least 8 characters.';
-    if (!confirm) next.confirm = 'Enter your password again.';
-    else if (confirm !== password) next.confirm = 'Passwords do not match.';
+    if (!/^\d{6}$/.test(pin)) next.pin = 'Enter a 6-digit PIN.';
+    if (!confirm) next.confirm = 'Enter your PIN again.';
+    else if (confirm !== pin) next.confirm = 'PINs do not match.';
 
     setErrors(next);
-    if (next.password) passwordRef.current?.focus();
+    if (next.pin) pinRef.current?.focus();
     else if (next.confirm) confirmRef.current?.focus();
     else {
       run(async () => {
         setNotice(null);
-        const result = await api<Session>('/api/auth/register/complete', { body: { otpToken, password } });
+        const result = await api<Session>('/api/auth/register/complete', { body: { otpToken, pin } });
         if (result.ok) {
           await startSession(result.data, false);
           // Drop the login screen underneath, so "back" cannot return to it.
           if (router.canDismiss()) router.dismissAll();
           router.replace('/home');
-        } else if (result.code === 'invalid_password') {
-          setErrors({ password: result.message });
+        } else if (result.code === 'invalid_pin') {
+          setErrors({ pin: result.message });
         } else if (result.code === 'email_taken') {
           setErrors({ email: result.message });
           setStep('details');
@@ -236,41 +236,33 @@ export default function SignUpScreen() {
         </>
       )}
 
-      {step === 'password' && (
+      {step === 'pin' && (
         <>
           <View style={styles.verified}>
             <Ionicons name="checkmark-circle" size={18} color={Colors.green} />
             <Text style={styles.verifiedText}>Email verified</Text>
           </View>
-          <AuthField
-            ref={passwordRef}
-            label="Password"
-            placeholder="At least 8 characters"
-            password
-            value={password}
-            onChangeText={(value) => {
-              setPassword(value);
-              clearError('password');
+          <PinField
+            label="PIN"
+            autoFocus
+            inputRef={pinRef}
+            value={pin}
+            error={errors.pin}
+            onChange={(value) => {
+              setPin(value);
+              clearError('pin');
+              if (value.length === PIN_LENGTH) confirmRef.current?.focus();
             }}
-            error={errors.password}
-            autoComplete="new-password"
-            returnKeyType="next"
-            onSubmitEditing={() => confirmRef.current?.focus()}
           />
-          <AuthField
-            ref={confirmRef}
-            label="Confirm password"
-            placeholder="Enter your password again"
-            password
+          <PinField
+            label="Confirm PIN"
+            inputRef={confirmRef}
             value={confirm}
-            onChangeText={(value) => {
+            error={errors.confirm}
+            onChange={(value) => {
               setConfirm(value);
               clearError('confirm');
             }}
-            error={errors.confirm}
-            autoComplete="new-password"
-            returnKeyType="go"
-            onSubmitEditing={createAccount}
           />
           <AuthButton label="Create account" onPress={createAccount} busy={busy} />
         </>

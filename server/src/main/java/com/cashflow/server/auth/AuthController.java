@@ -1,6 +1,5 @@
 package com.cashflow.server.auth;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Locale;
@@ -32,8 +31,9 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Sign-up and password reset are three calls each, so nothing changes in "users"
- * until the address is proven.
+ * Sign-up and PIN reset are three calls each, so nothing changes in "users" until the
+ * address is proven. A PIN is exactly 6 digits. Anyone can try them against the server,
+ * so login is limited per address and also per account.
  */
 @RestController
 @RequestMapping("/api/auth")
@@ -41,7 +41,13 @@ class AuthController {
 
 	private static final Pattern EMAIL = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
 
-	record LoginRequest(String email, String password) {
+	/** What an account has until the person sets a PIN of their own. */
+	static final String DEFAULT_PIN = "000000";
+
+	/** Wrong tries one account takes in a window before it refuses more, whoever sends them. */
+	static final int MAX_PIN_TRIES = 5;
+
+	record LoginRequest(String email, String pin) {
 	}
 
 	record StartRequest(String name, String email) {
@@ -50,20 +56,27 @@ class AuthController {
 	record VerifyRequest(String email, String code) {
 	}
 
-	record CompleteRequest(String otpToken, String password) {
+	record CompleteRequest(String otpToken, String pin) {
 	}
 
 	record ResetStartRequest(String name, String email) {
 	}
 
-	record ResetCompleteRequest(String resetToken, String password) {
+	record ResetCompleteRequest(String resetToken, String pin) {
 	}
 
-	/** {@code avatar} and {@code cover} are signed links, or null. */
-	record PublicUser(String id, String name, String email, Instant createdAt, String avatar, String cover) {
+	record ChangePinRequest(String currentPin, String newPin) {
+	}
+
+	/**
+	 * {@code avatar} and {@code cover} are signed links, or null. {@code pinIsDefault} is true while
+	 * the account still has the PIN 000000, so the app can ask for a new one.
+	 */
+	record PublicUser(String id, String name, String email, Instant createdAt, String avatar, String cover,
+			boolean pinIsDefault) {
 		static PublicUser of(User user, PhotoStorage photos) {
 			return new PublicUser(user.id(), user.name(), user.email(), user.createdAt(),
-					photos.signedUrl(user.avatar()), photos.signedUrl(user.cover()));
+					photos.signedUrl(user.avatar()), photos.signedUrl(user.cover()), user.hasDefaultPin());
 		}
 	}
 
@@ -77,8 +90,10 @@ class AuthController {
 	private final EmailCodes codes;
 	private final MongoTemplate mongo;
 	private final PhotoStorage photos;
-	/** Checked when no account matches, so a miss takes as long as a wrong password. */
+	/** Checked when no account matches, so a miss takes as long as a wrong PIN. */
 	private final String missHash;
+	/** Stands in for the stored hash of an account that has not set a PIN yet. */
+	private final String defaultHash;
 
 	AuthController(UserRepository users, PasswordEncoder passwords, Tokens tokens, RateLimiter limiter,
 			EmailCodes codes, MongoTemplate mongo, PhotoStorage photos) {
@@ -90,6 +105,7 @@ class AuthController {
 		this.mongo = mongo;
 		this.photos = photos;
 		this.missHash = passwords.encode("no-such-account");
+		this.defaultHash = passwords.encode(DEFAULT_PIN);
 	}
 
 	@PostMapping("/register/start")
@@ -122,21 +138,21 @@ class AuthController {
 		if (body.otpToken() == null) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_otp_token", "Verify your email again");
 		}
-		String password = requirePassword(body.password());
+		String pin = requirePin(body.pin());
 		Tokens.SignUp signUp = tokens.readSignUpPass(body.otpToken());
 		requireUnused(signUp.email());
 
 		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
 		NewUser created;
 		try {
-			created = mongo.insert(new NewUser(null, signUp.name(), signUp.email(), passwords.encode(password), now,
-					now, now));
+			created = mongo.insert(new NewUser(null, signUp.name(), signUp.email(), passwords.encode(pin), now, now,
+					now));
 		}
 		catch (DuplicateKeyException e) {
 			throw emailTaken();
 		}
-		return session(
-				new User(created.id(), created.name(), created.email(), created.passwordHash(), now, null, null));
+		return session(new User(created.id(), created.name(), created.email(), null, now, null, null,
+				created.pinHash()));
 	}
 
 	@PostMapping("/password/start")
@@ -165,7 +181,7 @@ class AuthController {
 		return Map.of("resetToken", tokens.resetPass(requireAccount(email).id()));
 	}
 
-	/** Updates only the password fields, and only once per pass. */
+	/** Updates only the PIN fields, and only once per pass. */
 	@PostMapping("/password/complete")
 	Map<String, Boolean> completeReset(@RequestBody ResetCompleteRequest body, HttpServletRequest request) {
 		limiter.check("reset-complete", request.getRemoteAddr(), 10);
@@ -173,16 +189,16 @@ class AuthController {
 		if (body.resetToken() == null) {
 			throw Tokens.invalidReset();
 		}
-		String password = requirePassword(body.password());
+		String pin = requirePin(body.pin());
 		Tokens.Reset reset = tokens.readResetPass(body.resetToken());
 
 		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
-		// A password changed since the pass was issued means the pass has been used.
+		// A PIN changed since the pass was issued means the pass has been used.
 		Query unused = new Query(Criteria.where("_id")
 			.is(reset.userId())
 			.orOperator(Criteria.where("passwordChangedAt").is(null),
 					Criteria.where("passwordChangedAt").lt(reset.issuedAt())));
-		Update change = new Update().set("passwordHash", passwords.encode(password))
+		Update change = new Update().set("pinHash", passwords.encode(pin))
 			.set("passwordChangedAt", now)
 			.set("updatedAt", now);
 		if (mongo.updateFirst(unused, change, NewUser.class).getMatchedCount() == 0) {
@@ -191,18 +207,50 @@ class AuthController {
 		return Map.of("ok", true);
 	}
 
+	/**
+	 * For someone who is signed in and knows their PIN: no email code, but the current PIN must
+	 * match. Tries are counted per account, like login, since a stolen session could otherwise guess.
+	 */
+	@PostMapping("/pin/change")
+	Map<String, Boolean> changePin(@RequestBody ChangePinRequest body, @AuthenticationPrincipal Jwt jwt) {
+		User user = users.findById(jwt.getSubject())
+			.orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "no_session", "Sign in to continue"));
+		String current = requirePin(body.currentPin());
+		String next = requirePin(body.newPin());
+		limiter.check("change-pin", user.id(), MAX_PIN_TRIES);
+
+		if (!passwords.matches(current, user.hasDefaultPin() ? defaultHash : user.pinHash())) {
+			throw new ApiException(HttpStatus.FORBIDDEN, "wrong_pin", "That is not your current PIN");
+		}
+		if (current.equals(next)) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "same_pin", "Choose a PIN different from your current one");
+		}
+		limiter.clear("change-pin", user.id());
+
+		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+		Update change = new Update().set("pinHash", passwords.encode(next))
+			.set("passwordChangedAt", now)
+			.set("updatedAt", now);
+		mongo.updateFirst(new Query(Criteria.where("_id").is(user.id())), change, NewUser.class);
+		return Map.of("ok", true);
+	}
+
 	@PostMapping("/login")
 	Session login(@RequestBody LoginRequest body, HttpServletRequest request) {
 		limiter.check("login", request.getRemoteAddr(), 10);
 
 		String email = requireEmail(body.email());
-		String password = requirePassword(body.password());
+		String pin = requirePin(body.pin());
+		// Only a million PINs exist, so guessing is also stopped per account, however many addresses it comes from.
+		limiter.check("login-account", email, MAX_PIN_TRIES);
 
 		User user = users.findByEmail(email).orElse(null);
-		boolean matches = passwords.matches(password, user == null ? missHash : user.passwordHash());
+		String stored = user == null ? missHash : user.hasDefaultPin() ? defaultHash : user.pinHash();
+		boolean matches = passwords.matches(pin, stored);
 		if (user == null || !matches) {
-			throw new ApiException(HttpStatus.UNAUTHORIZED, "bad_credentials", "Wrong email or password");
+			throw new ApiException(HttpStatus.UNAUTHORIZED, "bad_credentials", "Wrong email or PIN");
 		}
+		limiter.clear("login-account", email);
 		return session(user);
 	}
 
@@ -264,12 +312,12 @@ class AuthController {
 		return email;
 	}
 
-	/** Not trimmed: spaces are legitimate. BCrypt reads at most 72 bytes. */
-	private static String requirePassword(String password) {
-		if (password == null || password.length() < 8 || password.getBytes(StandardCharsets.UTF_8).length > 72) {
-			throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_password", "Use 8 to 72 characters");
+	/** Exactly 6 digits. */
+	private static String requirePin(String pin) {
+		if (pin == null || !pin.matches("\\d{6}")) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_pin", "Enter 6 digits");
 		}
-		return password;
+		return pin;
 	}
 
 }

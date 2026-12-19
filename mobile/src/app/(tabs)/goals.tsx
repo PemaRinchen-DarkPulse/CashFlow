@@ -1,16 +1,24 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRef, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Account } from '@/components/accounts-section';
 import { AuthButton, AuthField, InputRef } from '@/components/auth-form';
 import { DatePicker } from '@/components/date-picker';
+import { EmptyState } from '@/components/empty-state';
 import { FormSheet, formStyles } from '@/components/form-sheet';
+import { BANK_COLOR, PickRow } from '@/components/pick-row';
+import { Skeleton, SkeletonGroup } from '@/components/skeleton';
 import { IconName } from '@/constants/categories';
 import { Colors } from '@/constants/theme';
+import { call, isSessionError } from '@/utils/authed-api';
 import { confirm } from '@/utils/confirm';
-import { addDays, addMonths, daysBetween, formatDate, startOfDay } from '@/utils/date';
+import { addMonths, daysBetween, formatDate, fromIsoDay, startOfDay, toIsoDay } from '@/utils/date';
 import { formatNu } from '@/utils/format';
+import { currentSession, rememberedToken } from '@/utils/session';
+import { useRequest } from '@/utils/use-request';
 
 // 'owe' is money I have to pay back, 'owed' is money someone has to pay me.
 type Kind = 'goal' | 'owe' | 'owed';
@@ -21,27 +29,45 @@ type Entry = {
   name: string; // goal title, or the other person's name
   total: number;
   paid: number; // saved so far, or repaid so far
-  due: number | null;
-  icon?: IconName; // goals only
-  note?: string; // debts only
+  due: number | null; // goals only: the target date
+  note?: string; // debts only: the message
 };
 
-type Tab = 'goals' | 'dues';
+/** What the entry form hands back. What has been paid is changed from the card, not here. */
+type EntryInput = Omit<Entry, 'id' | 'paid'>;
 
-const GOAL_ICONS: { icon: IconName; color: string }[] = [
-  { icon: 'flag', color: Colors.purple },
-  { icon: 'phone-portrait', color: Colors.lightPurple },
-  { icon: 'laptop', color: '#2F80ED' },
-  { icon: 'airplane', color: '#1BA3B8' },
-  { icon: 'car', color: Colors.orange },
-  { icon: 'home', color: '#C2793B' },
-  { icon: 'school', color: '#8E5BD8' },
-  { icon: 'gift', color: Colors.pink },
-];
+type ServerGoal = { id: string; name: string; total: number; paid: number; due: string | null };
+type ServerDebt = {
+  id: string;
+  direction: 'owe' | 'owed';
+  name: string;
+  total: number;
+  paid: number;
+  note: string | null;
+};
+type Saved = { goal: ServerGoal } | { debt: ServerDebt };
 
-function goalIcon(icon?: IconName) {
-  return GOAL_ICONS.find((o) => o.icon === icon) ?? GOAL_ICONS[0];
-}
+type Tab = 'goals' | 'debts';
+
+// The part of a budget the payment form needs.
+type BudgetChoice = { id: string; name: string; icon: IconName; color: string };
+
+const fromGoal = ({ due, ...goal }: ServerGoal): Entry => ({
+  ...goal,
+  kind: 'goal',
+  due: due ? fromIsoDay(due) : null,
+});
+
+const fromDebt = ({ direction, note, ...debt }: ServerDebt): Entry => ({
+  ...debt,
+  kind: direction,
+  due: null,
+  note: note ?? undefined,
+});
+
+const fromSaved = (data: Saved) => ('goal' in data ? fromGoal(data.goal) : fromDebt(data.debt));
+
+const pathOf = (kind: Kind) => (kind === 'goal' ? '/api/goals' : '/api/debts');
 
 function money(amount: number) {
   return formatNu(amount, Number.isInteger(amount) ? 0 : 2);
@@ -77,51 +103,14 @@ function dueLabel(due: number | null, today: number) {
   };
 }
 
-function seed(): Entry[] {
-  const t = startOfDay(new Date());
-  return [
-    {
-      id: '1',
-      kind: 'goal',
-      name: 'New phone',
-      icon: 'phone-portrait',
-      total: 35000,
-      paid: 12000,
-      due: addMonths(t, 4),
-    },
-    {
-      id: '2',
-      kind: 'goal',
-      name: 'Bangkok trip',
-      icon: 'airplane',
-      total: 100000,
-      paid: 15000,
-      due: addMonths(t, 9),
-    },
-    {
-      id: '3',
-      kind: 'owe',
-      name: 'Dorji',
-      note: 'Lunch and taxi',
-      total: 1500,
-      paid: 500,
-      due: addDays(t, 6),
-    },
-    {
-      id: '4',
-      kind: 'owed',
-      name: 'Karma',
-      note: 'Football fees',
-      total: 1000,
-      paid: 0,
-      due: addDays(t, -3),
-    },
-    { id: '5', kind: 'owed', name: 'Sonam', total: 600, paid: 200, due: null },
-  ];
-}
-
 export default function GoalsScreen() {
-  const [entries, setEntries] = useState<Entry[]>(seed);
+  // null until the first fetch of both lists finishes: the totals need them together.
+  const [entries, setEntries] = useState<Entry[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // null until loaded, or if they could not be: paying still works, just without the choices.
+  const [accounts, setAccounts] = useState<Account[] | null>(null);
+  const [budgets, setBudgets] = useState<BudgetChoice[] | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [tab, setTab] = useState<Tab>('goals');
   const [editing, setEditing] = useState<Entry | null>(null);
   const [paying, setPaying] = useState<Entry | null>(null);
@@ -130,14 +119,55 @@ export default function GoalsScreen() {
   const [formOpen, setFormOpen] = useState(false);
   const [formKey, setFormKey] = useState(0);
 
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      (async () => {
+        const token = currentSession()?.token ?? (await rememberedToken());
+        if (cancelled) return;
+        if (!token) return router.replace('/');
+
+        const [goalsResult, debtsResult, accountsResult, budgetsResult] = await Promise.all([
+          call<{ goals: ServerGoal[] }>('/api/goals'),
+          call<{ debts: ServerDebt[] }>('/api/debts'),
+          call<{ accounts: Account[] }>('/api/accounts'),
+          call<{ budgets: (Omit<BudgetChoice, 'icon'> & { icon: string })[] }>('/api/budgets'),
+        ]);
+        if (cancelled) return;
+        // Fetched each time the tab is opened, so an account just added is on offer.
+        if (accountsResult.ok) setAccounts(accountsResult.data.accounts);
+        if (budgetsResult.ok) {
+          setBudgets(budgetsResult.data.budgets.map((x) => ({ ...x, icon: x.icon as IconName })));
+        }
+        if (goalsResult.ok && debtsResult.ok) {
+          setEntries([...goalsResult.data.goals.map(fromGoal), ...debtsResult.data.debts.map(fromDebt)]);
+          setLoadError(null);
+          return;
+        }
+        const failed = !goalsResult.ok ? goalsResult : !debtsResult.ok ? debtsResult : null;
+        // An ended session is already on its way to sign-in, so there is nothing to show here.
+        if (failed && !isSessionError(failed.code)) setLoadError(failed.message);
+      })();
+      return () => {
+        cancelled = true;
+      };
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- attempt re-runs this for "Try again"
+    }, [attempt]),
+  );
+
+  const retry = () => {
+    setLoadError(null);
+    setAttempt((n) => n + 1);
+  };
+
   const today = startOfDay(new Date());
 
-  const ofKind = (kind: Kind) => entries.filter((e) => e.kind === kind).sort(byUrgency);
+  const ofKind = (kind: Kind) => (entries ?? []).filter((e) => e.kind === kind).sort(byUrgency);
   const goals = ofKind('goal');
   const iOwe = ofKind('owe');
   const owedToMe = ofKind('owed');
   // One list for both directions; each card's colour says which way the money goes.
-  const dues = [...iOwe, ...owedToMe].sort(byUrgency);
+  const debts = [...iOwe, ...owedToMe].sort(byUrgency);
 
   const outstanding = (list: Entry[]) => round2(list.reduce((sum, e) => sum + remainingOf(e), 0));
   const saved = round2(goals.reduce((sum, e) => sum + e.paid, 0));
@@ -153,28 +183,58 @@ export default function GoalsScreen() {
     setPayOpen(true);
   };
 
-  const save = (data: Omit<Entry, 'id'>) => {
-    if (editing) {
-      setEntries((list) => list.map((e) => (e.id === editing.id ? { ...data, id: e.id } : e)));
-    } else {
-      setEntries((list) => [...list, { ...data, id: String(Date.now()) }]);
-    }
+  // Replaces the entry with this id, or adds it at the end.
+  const put = (entry: Entry) =>
+    setEntries((list) =>
+      list?.some((e) => e.id === entry.id)
+        ? list.map((e) => (e.id === entry.id ? entry : e))
+        : [...(list ?? []), entry],
+    );
+
+  // Each of these resolves to an error message, or null once the server has the change.
+  const save = async ({ kind, name, total, due, note }: EntryInput): Promise<string | null> => {
+    const body =
+      kind === 'goal'
+        ? { name, total, due: due === null ? '' : toIsoDay(due) }
+        : { direction: kind, name, total, note: note ?? '' };
+    const result = editing
+      ? await call<Saved>(`${pathOf(kind)}/${editing.id}`, { method: 'PATCH', body })
+      : await call<Saved>(pathOf(kind), { body });
+    if (!result.ok) return result.message;
+    const entry = fromSaved(result.data);
+    put(entry);
     setFormOpen(false);
+    return null;
   };
 
-  const pay = (amount: number) => {
-    if (!paying) return;
-    const id = paying.id;
-    setEntries((list) => list.map((e) => (e.id === id ? { ...e, paid: round2(e.paid + amount) } : e)));
+  const pay = async (amount: number, accountId?: string, budgetId?: string): Promise<string | null> => {
+    if (!paying) return null;
+    // Sends the new total rather than the amount, so trying again cannot count it twice.
+    // Goals have no account or budget, so only a debt carries them.
+    const result = await call<Saved>(`${pathOf(paying.kind)}/${paying.id}`, {
+      method: 'PATCH',
+      body: {
+        paid: round2(paying.paid + amount),
+        ...(paying.kind !== 'goal' && accountId ? { accountId } : {}),
+        ...(paying.kind !== 'goal' && budgetId ? { budgetId } : {}),
+      },
+    });
+    if (!result.ok) return result.message;
+    put(fromSaved(result.data));
     setPayOpen(false);
+    return null;
   };
 
   // The form asks before calling this.
-  const remove = () => {
-    if (!editing) return;
+  const remove = async (): Promise<string | null> => {
+    if (!editing) return null;
     const target = editing;
-    setEntries((list) => list.filter((e) => e.id !== target.id));
+    const result = await call<null>(`${pathOf(target.kind)}/${target.id}`, { method: 'DELETE' });
+    // Already gone on the server is as good as deleted.
+    if (!result.ok && result.code !== 'goal_not_found' && result.code !== 'debt_not_found') return result.message;
+    setEntries((list) => (list ?? []).filter((e) => e.id !== target.id));
     setFormOpen(false);
+    return null;
   };
 
   const cards = (list: Entry[]) =>
@@ -187,55 +247,93 @@ export default function GoalsScreen() {
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <View>
-            <Text style={styles.title}>Goals & Dues</Text>
-            <Text style={styles.subtitle}>{entries.length} records</Text>
+            <Text style={styles.title}>Goals & Debts</Text>
+            <Text style={styles.subtitle}>{entries ? `${entries.length} records` : ' '}</Text>
           </View>
           <Pressable
-            style={styles.addBtn}
+            style={[styles.addBtn, !entries && styles.disabled]}
+            // Adding to a list that has not loaded would hide what is already there.
             onPress={() => openForm(null)}
+            disabled={!entries}
             accessibilityRole="button"
-            accessibilityLabel={tab === 'goals' ? 'Add goal' : 'Add due'}>
+            accessibilityLabel={tab === 'goals' ? 'Add goal' : 'Add debt'}
+            accessibilityState={{ disabled: !entries }}>
             <Ionicons name="add" size={20} color="#fff" />
             <Text style={styles.addText}>Add</Text>
           </Pressable>
         </View>
 
-        <View style={styles.summary}>
-          <Stat icon="arrow-up-circle" tint="#FFB3B6" label="You owe" value={money(outstanding(iOwe))} />
-          <View style={styles.statDivider} />
-          <Stat icon="arrow-down-circle" tint="#8FF0C4" label="Owed to you" value={money(outstanding(owedToMe))} />
-          <View style={styles.statDivider} />
-          <Stat icon="flag" tint="#fff" label="Saved" value={money(saved)} />
-        </View>
+        {entries === null && !loadError && (
+          <SkeletonGroup label="Loading goals and debts">
+            <Skeleton height={72} radius={20} style={styles.skeletonSummary} />
+            {[0, 1].map((i) => (
+              <Skeleton key={i} height={156} radius={20} style={styles.skeletonCard} />
+            ))}
+          </SkeletonGroup>
+        )}
 
-        <View style={[styles.segment, styles.tabs]}>
-          {(['goals', 'dues'] as Tab[]).map((t) => (
-            <Pressable
-              key={t}
-              onPress={() => setTab(t)}
-              style={[styles.segItem, styles.tabItem, tab === t && styles.segActive]}
-              accessibilityRole="button"
-              accessibilityState={{ selected: tab === t }}>
-              <Text style={[styles.segText, tab === t && styles.segTextActive]}>
-                {t === 'goals' ? 'Goals' : 'Dues'}
-              </Text>
+        {loadError && (
+          <View style={styles.error} accessibilityRole="alert">
+            <Ionicons name="cloud-offline-outline" size={20} color={Colors.red} />
+            <Text style={styles.errorText}>{loadError}</Text>
+            <Pressable onPress={retry} hitSlop={12} accessibilityRole="button">
+              <Text style={styles.link}>Try again</Text>
             </Pressable>
-          ))}
-        </View>
+          </View>
+        )}
 
-        <View style={styles.list}>
-          {tab === 'goals' ? (
-            goals.length ? (
-              cards(goals)
-            ) : (
-              <Text style={styles.empty}>No goals yet. Tap Add to start saving.</Text>
-            )
-          ) : dues.length ? (
-            cards(dues)
-          ) : (
-            <Text style={styles.empty}>No dues yet. Tap Add to record one.</Text>
-          )}
-        </View>
+        {entries && (
+          <>
+            <View style={styles.summary}>
+              <Stat icon="arrow-up-circle" tint="#FFB3B6" label="You owe" value={money(outstanding(iOwe))} />
+              <View style={styles.statDivider} />
+              <Stat icon="arrow-down-circle" tint="#8FF0C4" label="Owed to you" value={money(outstanding(owedToMe))} />
+              <View style={styles.statDivider} />
+              <Stat icon="flag" tint="#fff" label="Saved" value={money(saved)} />
+            </View>
+
+            <View style={[styles.segment, styles.tabs]}>
+              {(['goals', 'debts'] as Tab[]).map((t) => (
+                <Pressable
+                  key={t}
+                  onPress={() => setTab(t)}
+                  style={[styles.segItem, styles.tabItem, tab === t && styles.segActive]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: tab === t }}>
+                  <Text style={[styles.segText, tab === t && styles.segTextActive]}>
+                    {t === 'goals' ? 'Goals' : 'Debts'}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <View style={styles.list}>
+              {tab === 'goals' ? (
+                goals.length ? (
+                  cards(goals)
+                ) : (
+                  <EmptyState
+                    icon="flag"
+                    title="No goals yet"
+                    text="Set a target for something like a new phone or a trip, and see how close you are."
+                    action="Create your first goal"
+                    onPress={() => openForm(null)}
+                  />
+                )
+              ) : debts.length ? (
+                cards(debts)
+              ) : (
+                <EmptyState
+                  icon="people"
+                  title="No debts yet"
+                  text="Note what you owe or what someone owes you, and keep track of what has been paid back."
+                  action="Record your first debt"
+                  onPress={() => openForm(null)}
+                />
+              )}
+            </View>
+          </>
+        )}
       </ScrollView>
 
       <EntryForm
@@ -248,7 +346,15 @@ export default function GoalsScreen() {
         onSave={save}
         onDelete={remove}
       />
-      <PayForm key={`pay-${formKey}`} visible={payOpen} entry={paying} onClose={() => setPayOpen(false)} onSave={pay} />
+      <PayForm
+        key={`pay-${formKey}`}
+        visible={payOpen}
+        entry={paying}
+        accounts={accounts}
+        budgets={budgets}
+        onClose={() => setPayOpen(false)}
+        onSave={pay}
+      />
     </SafeAreaView>
   );
 }
@@ -280,8 +386,7 @@ function LedgerCard({
   const left = remainingOf(entry);
   const done = left <= 0;
   const pct = entry.total > 0 ? Math.floor((entry.paid / entry.total) * 100) : 0;
-  const { icon, color: goalColor } = goalIcon(entry.icon);
-  const color = isGoal ? goalColor : entry.kind === 'owe' ? Colors.red : Colors.green;
+  const color = isGoal ? Colors.purple : entry.kind === 'owe' ? Colors.red : Colors.green;
   const due = dueLabel(entry.due, today);
   const action = isGoal ? 'Add' : entry.kind === 'owe' ? 'Pay' : 'Received';
 
@@ -295,7 +400,7 @@ function LedgerCard({
         accessibilityLabel={`Edit ${entry.name}${isGoal ? '' : entry.kind === 'owe' ? ', you owe' : ', owes you'}`}>
         <View style={[styles.tile, { backgroundColor: `${color}22`, borderColor: `${color}33` }]}>
           {isGoal ? (
-            <Ionicons name={icon} size={22} color={color} />
+            <Ionicons name="flag" size={22} color={color} />
           ) : (
             <Text style={[styles.initial, { color }]}>{entry.name.charAt(0).toUpperCase()}</Text>
           )}
@@ -305,11 +410,11 @@ function LedgerCard({
             {entry.name}
           </Text>
           {!!entry.note && (
-            <Text style={styles.cardSub} numberOfLines={1}>
+            <Text style={styles.cardSub} numberOfLines={2}>
               {entry.note}
             </Text>
           )}
-          <Text style={[styles.cardSub, due.overdue && !done && styles.overdue]}>{due.text}</Text>
+          {isGoal && <Text style={[styles.cardSub, due.overdue && !done && styles.overdue]}>{due.text}</Text>}
         </View>
         <Text style={styles.pct}>{pct}%</Text>
       </Pressable>
@@ -351,8 +456,6 @@ function LedgerCard({
 // Per-field messages, like the budget and account forms.
 type EntryErrors = { name?: string; total?: string };
 
-const ICON_PER_ROW = 4;
-
 function EntryForm({
   visible,
   editing,
@@ -367,26 +470,27 @@ function EntryForm({
   initialKind: Kind;
   today: number;
   onClose: () => void;
-  onSave: (data: Omit<Entry, 'id'>) => void;
-  onDelete: () => void;
+  /** Resolves to an error message, or null once the server has it. */
+  onSave: (data: EntryInput) => Promise<string | null>;
+  onDelete: () => Promise<string | null>;
 }) {
   const [kind, setKind] = useState<Kind>(editing?.kind ?? initialKind);
   const [name, setName] = useState(editing?.name ?? '');
   const [total, setTotal] = useState(editing ? String(editing.total) : '');
   const [note, setNote] = useState(editing?.note ?? '');
-  const [icon, setIcon] = useState<IconName>(editing?.icon ?? GOAL_ICONS[0].icon);
-  // New goals start three months out; new dues have no date until one is chosen.
+  // New goals start three months out; debts have no date.
   const [due, setDue] = useState<number | null>(
     editing ? editing.due : initialKind === 'goal' ? addMonths(today, 3) : null,
   );
   const [errors, setErrors] = useState<EntryErrors>({});
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const { busy: saving, error: saveError, run } = useRequest();
   const nameRef = useRef<InputRef>(null);
   const totalRef = useRef<InputRef>(null);
   const noteRef = useRef<InputRef>(null);
 
   const isGoal = kind === 'goal';
-  const title = `${editing ? 'Edit' : 'New'} ${isGoal ? 'goal' : 'due'}`;
+  const title = `${editing ? 'Edit' : 'New'} ${isGoal ? 'goal' : 'debt'}`;
 
   const change =
     (set: (value: string) => void, field: keyof EntryErrors, numeric = false) =>
@@ -411,26 +515,29 @@ function EntryForm({
     if (next.name) nameRef.current?.focus();
     else if (next.total) totalRef.current?.focus();
     else {
-      onSave({
-        kind,
-        name: name.trim(),
-        total: totalValue,
-        paid,
-        due,
-        icon: isGoal ? icon : undefined,
-        note: isGoal ? undefined : note.trim() || undefined,
-      });
+      run(() =>
+        onSave({
+          kind,
+          name: name.trim(),
+          total: totalValue,
+          due: isGoal ? due : null,
+          note: isGoal ? undefined : note.trim() || undefined,
+        }),
+      );
     }
   };
 
-  const askDelete = () => confirm('Delete record', `Remove "${editing?.name}"?`, 'Delete', onDelete);
+  const askDelete = () => confirm('Delete record', `Remove "${editing?.name}"?`, 'Delete', () => run(onDelete));
 
   return (
     <FormSheet
       visible={visible}
-      // Back closes the calendar first, and only then the form.
-      onClose={() => (calendarOpen ? setCalendarOpen(false) : onClose())}
-      title={calendarOpen ? (isGoal ? 'Target date' : 'Due date') : title}>
+      // Back closes the calendar first, and only then the form. A save in flight keeps the form open.
+      onClose={() => {
+        if (calendarOpen) setCalendarOpen(false);
+        else if (!saving) onClose();
+      }}
+      title={calendarOpen ? 'Target date' : title}>
       {(track) =>
         calendarOpen ? (
           // The calendar takes the place of the fields, so the sheet is never covered by a third layer.
@@ -483,98 +590,85 @@ function EntryForm({
               onFocus={() => track(nameRef)}
             />
 
-            <AuthField
-              ref={totalRef}
-              label={isGoal ? 'Target (Nu.)' : 'Amount (Nu.)'}
-              placeholder="0.00"
-              value={total}
-              onChangeText={change(setTotal, 'total', true)}
-              error={errors.total}
-              keyboardType="numeric"
-              maxLength={12}
-              inputStyle={formStyles.curved}
-              // Done only closes the keyboard; saving happens from the button alone.
-              returnKeyType={isGoal ? 'done' : 'next'}
-              onSubmitEditing={isGoal ? undefined : () => noteRef.current?.focus()}
-              onFocus={() => track(totalRef)}
-            />
+            {/* On a goal the target and its date share a row, half each. */}
+            <View style={isGoal ? styles.pair : undefined}>
+              <AuthField
+                ref={totalRef}
+                label={isGoal ? 'Target (Nu.)' : 'Amount (Nu.)'}
+                placeholder="0.00"
+                value={total}
+                onChangeText={change(setTotal, 'total', true)}
+                error={errors.total}
+                keyboardType="numeric"
+                maxLength={12}
+                containerStyle={isGoal ? styles.half : undefined}
+                inputStyle={formStyles.curved}
+                // Done only closes the keyboard; saving happens from the button alone.
+                returnKeyType={isGoal ? 'done' : 'next'}
+                onSubmitEditing={isGoal ? undefined : () => noteRef.current?.focus()}
+                onFocus={() => track(totalRef)}
+              />
+
+              {isGoal && (
+                <View style={[styles.field, styles.half]}>
+                  <View style={styles.dueHead}>
+                    <Text style={styles.fieldLabel}>Target date</Text>
+                    {due !== null && (
+                      <Pressable onPress={() => setDue(null)} hitSlop={12} accessibilityRole="button">
+                        <Text style={styles.link}>Clear</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                  <Pressable
+                    style={[styles.dateBox, styles.dateHalf]}
+                    onPress={() => setCalendarOpen(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel={due === null ? 'Choose a date' : `Date ${formatDate(due)}, change`}>
+                    <Text style={[styles.dateText, due === null && styles.datePlaceholder]} numberOfLines={1}>
+                      {due === null ? 'Select a date' : formatDate(due)}
+                    </Text>
+                    <Ionicons name="calendar-outline" size={20} color={Colors.purple} />
+                  </Pressable>
+                </View>
+              )}
+            </View>
 
             {!isGoal && (
               <AuthField
                 ref={noteRef}
-                label="Note (optional)"
+                label="Message (optional)"
                 placeholder="What was it for?"
                 value={note}
                 onChangeText={setNote}
-                maxLength={40}
-                inputStyle={formStyles.curved}
-                returnKeyType="done"
+                maxLength={120}
+                multiline
+                // Enter starts a new line here, so the keyboard is closed by tapping outside the box.
+                inputStyle={[formStyles.curved, styles.messageBox]}
                 onFocus={() => track(noteRef)}
               />
             )}
 
-            <View style={styles.field}>
-              <View style={styles.dueHead}>
-                <Text style={styles.fieldLabel}>{isGoal ? 'Target date' : 'Due date'}</Text>
-                {due !== null && (
-                  <Pressable onPress={() => setDue(null)} hitSlop={12} accessibilityRole="button">
-                    <Text style={styles.link}>Clear</Text>
-                  </Pressable>
-                )}
-              </View>
-              <Pressable
-                style={styles.dateBox}
-                onPress={() => setCalendarOpen(true)}
-                accessibilityRole="button"
-                accessibilityLabel={due === null ? 'Choose a date' : `Date ${formatDate(due)}, change`}>
-                <Text style={[styles.dateText, due === null && styles.datePlaceholder]}>
-                  {due === null ? 'Select a date' : formatDate(due)}
-                </Text>
-                <Ionicons name="calendar-outline" size={20} color={Colors.purple} />
-              </Pressable>
-            </View>
-
-            {isGoal && (
-              <View style={styles.field}>
-                <Text style={styles.fieldLabel}>Icon</Text>
-                <View style={styles.iconGrid}>
-                  {/* Rows spread edge to edge, like the budget form. */}
-                  {[0, ICON_PER_ROW].map((start) => (
-                    <View key={start} style={styles.iconRow}>
-                      {GOAL_ICONS.slice(start, start + ICON_PER_ROW).map((o) => (
-                        <Pressable
-                          key={o.icon}
-                          onPress={() => setIcon(o.icon)}
-                          accessibilityRole="button"
-                          accessibilityLabel={`${o.icon} icon`}
-                          accessibilityState={{ selected: icon === o.icon }}
-                          style={[
-                            styles.iconOption,
-                            { backgroundColor: `${o.color}22` },
-                            icon === o.icon && { borderColor: o.color },
-                          ]}>
-                          <Ionicons name={o.icon} size={24} color={o.color} />
-                        </Pressable>
-                      ))}
-                    </View>
-                  ))}
-                </View>
-              </View>
+            {!!saveError && (
+              <Text accessibilityRole="alert" style={formStyles.error}>
+                {saveError}
+              </Text>
             )}
 
             <View style={styles.sheetActions}>
               {editing && (
                 <Pressable
-                  style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
+                  style={({ pressed }) => [styles.deleteBtn, (pressed || saving) && styles.pressed]}
                   onPress={askDelete}
+                  disabled={saving}
                   accessibilityRole="button"
                   accessibilityLabel="Delete record">
                   <Ionicons name="trash-outline" size={20} color={Colors.red} />
                 </Pressable>
               )}
               <AuthButton
-                label={editing ? 'Save changes' : isGoal ? 'Add goal' : 'Add due'}
+                label={editing ? 'Save changes' : isGoal ? 'Add goal' : 'Add debt'}
                 onPress={submit}
+                busy={saving}
                 style={[formStyles.curved, styles.saveBtn]}
               />
             </View>
@@ -588,16 +682,23 @@ function EntryForm({
 function PayForm({
   visible,
   entry,
+  accounts,
+  budgets,
   onClose,
   onSave,
 }: {
   visible: boolean;
   entry: Entry | null;
+  accounts: Account[] | null;
+  budgets: BudgetChoice[] | null;
   onClose: () => void;
-  onSave: (amount: number) => void;
+  onSave: (amount: number, accountId?: string, budgetId?: string) => Promise<string | null>;
 }) {
   const [amount, setAmount] = useState('');
+  const [accountId, setAccountId] = useState<string | undefined>();
+  const [budgetId, setBudgetId] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
+  const { busy: saving, error: saveError, run } = useRequest();
   const amountRef = useRef<InputRef>(null);
 
   const left = entry ? remainingOf(entry) : 0;
@@ -614,12 +715,12 @@ function PayForm({
     const value = Number(amount);
     if (!Number.isFinite(value) || value <= 0) setError('Enter an amount greater than 0.');
     else if (value > left) setError(`Only ${money(left)} is left.`);
-    else return onSave(value);
+    else return run(() => onSave(value, accountId, isGoal ? undefined : budgetId));
     amountRef.current?.focus();
   };
 
   return (
-    <FormSheet visible={visible} onClose={onClose} title={title}>
+    <FormSheet visible={visible} onClose={() => !saving && onClose()} title={title}>
       {(track) => (
         <>
           <AuthField
@@ -649,7 +750,39 @@ function PayForm({
             accessibilityRole="button">
             <Text style={styles.link}>Use the full {money(left)}</Text>
           </Pressable>
-          <AuthButton label={isGoal ? 'Add money' : 'Record payment'} onPress={submit} style={formStyles.curved} />
+          {/* A repayment, either way, can be filed under a budget. */}
+          {!isGoal && (
+            <PickRow
+              label="Budget (optional)"
+              items={budgets?.map((x) => ({ key: x.id, label: x.name, icon: x.icon, color: x.color })) ?? null}
+              selected={budgetId}
+              onSelect={(key) => setBudgetId(key ?? undefined)}
+              optional
+              empty="No budgets yet. Add one in Budget."
+            />
+          )}
+          {/* Paying a debt moves money out of an account, and being repaid moves it into one. */}
+          {!isGoal && (
+            <PickRow
+              label={entry?.kind === 'owe' ? 'Paid from (optional)' : 'Received in (optional)'}
+              items={accounts?.map((x) => ({ key: x.id, label: x.name, icon: 'business', color: BANK_COLOR })) ?? null}
+              selected={accountId}
+              onSelect={(key) => setAccountId(key ?? undefined)}
+              optional
+              empty="No bank accounts yet. Add one in Profile."
+            />
+          )}
+          {!!saveError && (
+            <Text accessibilityRole="alert" style={formStyles.error}>
+              {saveError}
+            </Text>
+          )}
+          <AuthButton
+            label={isGoal ? 'Add money' : 'Record payment'}
+            onPress={submit}
+            busy={saving}
+            style={formStyles.curved}
+          />
         </>
       )}
     </FormSheet>
@@ -658,7 +791,8 @@ function PayForm({
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.bg },
-  scroll: { paddingHorizontal: 20, paddingBottom: 32 },
+  // The last card's 12 margin adds to this, giving the 24 above the dock that Home has.
+  scroll: { paddingHorizontal: 20, paddingBottom: 12 },
   flex: { flex: 1 },
 
   header: {
@@ -724,12 +858,6 @@ const styles = StyleSheet.create({
   segTextActive: { color: '#fff', fontWeight: '600' },
 
   list: { marginTop: 16 },
-  empty: {
-    fontSize: 13,
-    color: Colors.muted,
-    textAlign: 'center',
-    paddingVertical: 24,
-  },
 
   card: {
     backgroundColor: Colors.card,
@@ -749,6 +877,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   initial: { fontSize: 18, fontWeight: '700' },
   cardName: { fontSize: 16, fontWeight: '600', color: Colors.text },
@@ -778,6 +907,22 @@ const styles = StyleSheet.create({
   pillText: { color: Colors.purple, fontWeight: '600', fontSize: 13 },
 
   pressed: { opacity: 0.7 },
+  disabled: { opacity: 0.4 },
+
+  skeletonSummary: { marginTop: 12 },
+  skeletonCard: { marginTop: 16 },
+  error: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 16,
+    padding: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: `${Colors.red}55`,
+    backgroundColor: Colors.card,
+  },
+  errorText: { flex: 1, fontSize: 13, color: Colors.text },
 
   // Forms match the ones in Budget and Accounts: same label, spacing and icon grid.
   field: { marginBottom: 20 },
@@ -813,19 +958,13 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
     overflow: 'hidden',
   },
-  dateText: { fontSize: 15, color: Colors.text },
+  dateText: { flex: 1, fontSize: 15, color: Colors.text },
+  // Half a row is narrow, so the box gives up some padding.
+  dateHalf: { paddingHorizontal: 12, gap: 8 },
+  pair: { flexDirection: 'row', gap: 12 },
+  half: { flex: 1 },
   datePlaceholder: { color: Colors.muted },
-  iconGrid: { gap: 8, marginTop: 8 },
-  iconRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  iconOption: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: 'transparent',
-  },
+  messageBox: { height: 96, paddingVertical: 12, textAlignVertical: 'top' },
   calendarBack: { alignSelf: 'center', paddingVertical: 12 },
   fillBtn: { alignSelf: 'flex-start', marginBottom: 20 },
   sheetActions: { flexDirection: 'row', gap: 12 },

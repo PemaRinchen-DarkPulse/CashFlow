@@ -2,10 +2,10 @@ package com.cashflow.server.auth;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.Base64;
 import java.util.Map;
 
 import com.cashflow.server.ApiException;
+import com.cashflow.server.storage.Jpeg;
 import com.cashflow.server.storage.PhotoStorage;
 import com.cashflow.server.user.StoredImage;
 import com.cashflow.server.user.User;
@@ -27,9 +27,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class PhotoController {
 
-	/** The app shrinks photos well below this before sending. */
-	static final int MAX_BYTES = 2 * 1024 * 1024;
-
 	/** A JPEG as base64. */
 	record PhotoRequest(String image) {
 	}
@@ -47,7 +44,7 @@ class PhotoController {
 	@PostMapping("/api/me/photos/{kind:avatar|cover}")
 	Map<String, AuthController.PublicUser> upload(@PathVariable String kind, @RequestBody PhotoRequest body,
 			@AuthenticationPrincipal Jwt jwt) {
-		byte[] jpeg = requireJpeg(body.image());
+		byte[] jpeg = Jpeg.decode(body.image());
 		String userId = users.findById(jwt.getSubject()).map(User::id).orElseThrow(PhotoController::noSession);
 
 		StoredImage stored = photos.upload(userId, kind, jpeg);
@@ -71,45 +68,12 @@ class PhotoController {
 		// Only now that the database no longer points at it.
 		photos.delete(avatar ? before.avatar() : before.cover());
 		User after = new User(before.id(), before.name(), before.email(), before.passwordHash(), before.createdAt(),
-				avatar ? stored : before.avatar(), avatar ? before.cover() : stored);
+				avatar ? stored : before.avatar(), avatar ? before.cover() : stored, before.pinHash());
 		return Map.of("user", AuthController.PublicUser.of(after, photos));
 	}
 
 	private static ApiException noSession() {
 		return new ApiException(HttpStatus.UNAUTHORIZED, "no_session", "Sign in to continue");
-	}
-
-	private static byte[] requireJpeg(String image) {
-		if (image == null || image.isEmpty()) {
-			throw invalidImage();
-		}
-		// Base64 is four characters for three bytes: refuse the oversized before decoding it.
-		if (image.length() > MAX_BYTES / 3 * 4 + 4) {
-			throw tooLarge();
-		}
-		byte[] bytes;
-		try {
-			bytes = Base64.getMimeDecoder().decode(image);
-		}
-		catch (IllegalArgumentException e) {
-			throw invalidImage();
-		}
-		if (bytes.length > MAX_BYTES) {
-			throw tooLarge();
-		}
-		// The first bytes of every JPEG: what the file is, not what it claims to be.
-		if (bytes.length < 3 || bytes[0] != (byte) 0xFF || bytes[1] != (byte) 0xD8 || bytes[2] != (byte) 0xFF) {
-			throw invalidImage();
-		}
-		return bytes;
-	}
-
-	private static ApiException invalidImage() {
-		return new ApiException(HttpStatus.BAD_REQUEST, "invalid_image", "That file is not a readable photo");
-	}
-
-	private static ApiException tooLarge() {
-		return new ApiException(HttpStatus.BAD_REQUEST, "image_too_large", "Pick a smaller photo");
 	}
 
 }

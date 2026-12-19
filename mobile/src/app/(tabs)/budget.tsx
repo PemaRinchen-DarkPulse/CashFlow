@@ -6,10 +6,12 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AuthButton, AuthField, InputRef } from '@/components/auth-form';
+import { EmptyState } from '@/components/empty-state';
 import { FormSheet, formStyles } from '@/components/form-sheet';
 import { Skeleton, SkeletonGroup } from '@/components/skeleton';
 import { Colors } from '@/constants/theme';
 import { api } from '@/utils/api';
+import { call } from '@/utils/authed-api';
 import { confirm } from '@/utils/confirm';
 import { formatNu } from '@/utils/format';
 import { currentSession, forgetToken, rememberedToken } from '@/utils/session';
@@ -22,11 +24,11 @@ type Budget = {
   icon: IconName;
   color: string;
   limit: number;
-  /** Nothing records spending yet, so every budget reads as untouched. */
+  /** What was spent from it this month: the expenses filed under it. */
   spent: number;
 };
 
-/** A budget as the server stores it: the limit and how it looks, with nothing spent. */
+/** A budget as the server stores it: the limit and how it looks. What was spent comes from the ledger. */
 type ServerBudget = Omit<Budget, 'icon' | 'spent'> & { icon: string };
 
 type BudgetInput = { name: string; limit: number; icon: IconName; color: string };
@@ -88,12 +90,19 @@ function ProgressBar({ pct, color, height = 8 }: { pct: number; color: string; h
 
 export default function BudgetScreen() {
   // null until the first fetch finishes.
-  const [budgets, setBudgets] = useState<Budget[] | null>(null);
+  const [saved, setBudgets] = useState<Budget[] | null>(null);
+  // This month's expenses per budget id, in Nu.
+  const [spentById, setSpentById] = useState<Record<string, number>>({});
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<Budget | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [formKey, setFormKey] = useState(0);
+
+  const budgets = useMemo(
+    () => saved?.map((b) => ({ ...b, spent: spentById[b.id] ?? 0 })) ?? null,
+    [saved, spentById],
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -103,13 +112,31 @@ export default function BudgetScreen() {
         if (cancelled) return;
         if (!token) return router.replace('/');
 
-        const result = await api<{ budgets: ServerBudget[] }>('/api/budgets', { token });
+        // Both are needed for a true figure, so neither is shown without the other.
+        const [result, ledger] = await Promise.all([
+          api<{ budgets: ServerBudget[] }>('/api/budgets', { token }),
+          call<{ transactions: { type: string; amount: number; date: string; budgetId?: string | null }[] }>(
+            '/api/transactions',
+          ),
+        ]);
         if (cancelled) return;
-        if (result.ok) {
+        if (result.ok && ledger.ok) {
+          const month = new Date();
+          const key = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
+          const spent: Record<string, number> = {};
+          for (const t of ledger.data.transactions) {
+            if (t.type !== 'expense' || !t.budgetId || !t.date.startsWith(key)) continue;
+            spent[t.budgetId] = Math.round(((spent[t.budgetId] ?? 0) + t.amount) * 100) / 100;
+          }
+          setSpentById(spent);
           setBudgets(result.data.budgets.map(fromServer));
           setLoadError(null);
-        } else if (isSessionError(result.code)) await signOut();
-        else setLoadError(result.message);
+        } else if (!result.ok && isSessionError(result.code)) await signOut();
+        else {
+          const failed = !result.ok ? result : !ledger.ok ? ledger : null;
+          // An ended session is already on its way to sign-in, so there is nothing to show here.
+          if (failed && !isSessionError(failed.code)) setLoadError(failed.message);
+        }
       })();
       return () => {
         cancelled = true;
@@ -269,7 +296,15 @@ export default function BudgetScreen() {
               <Text style={styles.sectionTitle}>Categories</Text>
             </View>
 
-            {budgets.length === 0 && <EmptyBudgets onAdd={openAdd} />}
+            {budgets.length === 0 && (
+              <EmptyState
+                icon="pie-chart"
+                title="No budgets yet"
+                text="Set a monthly limit for a category like Food or Transport, and see how much is left."
+                action="Create your first budget"
+                onPress={openAdd}
+              />
+            )}
 
             {budgets.map((b) => {
               const pct = b.limit > 0 ? Math.round((b.spent / b.limit) * 100) : 0;
@@ -326,28 +361,6 @@ export default function BudgetScreen() {
         onDelete={remove}
       />
     </SafeAreaView>
-  );
-}
-
-function EmptyBudgets({ onAdd }: { onAdd: () => void }) {
-  return (
-    <View style={styles.empty}>
-      <View style={styles.emptyIcon}>
-        <Ionicons name="pie-chart" size={32} color={Colors.purple} />
-      </View>
-      <Text style={styles.emptyTitle}>No budgets yet</Text>
-      <Text style={styles.emptySub}>
-        Set a monthly limit for a category like Food or Transport, and see how much is left.
-      </Text>
-      <Pressable
-        style={({ pressed }) => [styles.emptyButton, pressed && styles.pressed]}
-        onPress={onAdd}
-        accessibilityRole="button"
-        accessibilityLabel="Create your first budget">
-        <Ionicons name="add" size={18} color="#fff" />
-        <Text style={styles.emptyButtonText}>Create your first budget</Text>
-      </Pressable>
-    </View>
   );
 }
 
@@ -625,39 +638,6 @@ const styles = StyleSheet.create({
   },
   editText: { color: Colors.purple, fontWeight: '600', fontSize: 13 },
   track: { backgroundColor: Colors.track, overflow: 'hidden' },
-
-  empty: {
-    alignItems: 'center',
-    paddingVertical: 32,
-    paddingHorizontal: 24,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.card,
-  },
-  emptyIcon: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderColor: `${Colors.purple}33`,
-    backgroundColor: `${Colors.purple}1F`,
-  },
-  emptyTitle: { marginTop: 16, fontSize: 16, fontWeight: '700', color: Colors.text },
-  emptySub: { marginTop: 8, fontSize: 13, lineHeight: 20, textAlign: 'center', color: Colors.muted },
-  emptyButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    height: 40,
-    marginTop: 24,
-    paddingHorizontal: 20,
-    borderRadius: 1000,
-    backgroundColor: Colors.purple,
-  },
-  emptyButtonText: { fontSize: 13, fontWeight: '600', color: '#fff' },
 
   // Matches the label and spacing of AuthField, which the other boxes in the form use.
   iconField: { marginBottom: 20 },

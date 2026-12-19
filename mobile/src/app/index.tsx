@@ -5,20 +5,20 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AuthButton, AuthField, authStyles, GoogleOption, InputRef, useBusy } from '@/components/auth-form';
 import { AuthShell } from '@/components/auth-shell';
+import { PinField } from '@/components/code-input';
 import { Colors } from '@/constants/theme';
 import { api, Session } from '@/utils/api';
 import { restorableToken, startSession } from '@/utils/session';
 
-type Errors = { email?: string; password?: string };
+type Errors = { email?: string; pin?: string };
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [pin, setPin] = useState('');
   const [remember, setRemember] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [errors, setErrors] = useState<Errors>({});
   const emailRef = useRef<InputRef>(null);
-  const passwordRef = useRef<InputRef>(null);
   const [busy, run] = useBusy();
   // Keeps the form hidden until it is known that nobody is signed in.
   const [restoring, setRestoring] = useState(true);
@@ -41,20 +41,19 @@ export default function LoginScreen() {
     if (!email.trim()) next.email = 'Enter your email address.';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
       next.email = 'Enter a valid email address, like name@example.com.';
-    if (!password) next.password = 'Enter your password.';
+    if (!/^\d{6}$/.test(pin)) next.pin = 'Enter your 6-digit PIN.';
 
     setErrors(next);
     setNotice(null);
     if (next.email) emailRef.current?.focus();
-    else if (next.password) passwordRef.current?.focus();
     else {
       run(async () => {
-        const result = await api<Session>('/api/auth/login', { body: { email: email.trim(), password } });
+        const result = await api<Session>('/api/auth/login', { body: { email: email.trim(), pin } });
         if (result.ok) {
           await startSession(result.data, remember);
           router.replace('/home');
-        } else if (result.code === 'bad_credentials' || result.code === 'invalid_password') {
-          setErrors({ password: result.message });
+        } else if (result.code === 'bad_credentials' || result.code === 'invalid_pin') {
+          setErrors({ pin: result.message });
         } else if (result.code === 'invalid_email') {
           setErrors({ email: result.message });
         } else setNotice(result.message);
@@ -65,7 +64,7 @@ export default function LoginScreen() {
   if (restoring) return <View style={styles.restoring} />;
 
   return (
-    <AuthShell>
+    <AuthShell push={16}>
       <Text style={authStyles.title}>Welcome back</Text>
 
       {notice && <Text style={authStyles.notice}>{notice}</Text>}
@@ -83,24 +82,17 @@ export default function LoginScreen() {
         keyboardType="email-address"
         autoCapitalize="none"
         autoComplete="username"
-        returnKeyType="next"
-        onSubmitEditing={() => passwordRef.current?.focus()}
+        returnKeyType="done"
       />
-      <AuthField
-        ref={passwordRef}
-        label="Password"
-        placeholder="Enter your password"
-        password
-        value={password}
-        onChangeText={(value) => {
-          setPassword(value);
-          setErrors((e) => ({ ...e, password: undefined }));
+      <PinField
+        label="PIN"
+        autoFocus={false}
+        value={pin}
+        error={errors.pin}
+        onChange={(value) => {
+          setPin(value);
+          setErrors((e) => ({ ...e, pin: undefined }));
         }}
-        error={errors.password}
-        autoComplete="current-password"
-        returnKeyType="go"
-        onSubmitEditing={login}
-        containerStyle={styles.passwordGap}
       />
 
       <View style={styles.options}>
@@ -119,7 +111,7 @@ export default function LoginScreen() {
           onPress={() => router.push({ pathname: '/forgot-password', params: { email: email.trim() } })}
           hitSlop={12}
           accessibilityRole="button">
-          <Text style={[authStyles.text, { color: Colors.muted }]}>Forgot Password?</Text>
+          <Text style={[authStyles.text, { color: Colors.muted }]}>Forgot PIN?</Text>
         </Pressable>
       </View>
 
@@ -142,7 +134,6 @@ export default function LoginScreen() {
 
 const styles = StyleSheet.create({
   restoring: { flex: 1, backgroundColor: Colors.bg },
-  passwordGap: { marginBottom: 10 },
   options: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
   remember: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   box: {

@@ -3,7 +3,7 @@ import Constants from 'expo-constants';
 import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ComponentProps, useCallback, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Account, AccountsSection, AccountsSkeleton, NewAccount } from '@/components/accounts-section';
@@ -11,7 +11,7 @@ import { ProfileCover, ProfileCoverSkeleton } from '@/components/profile-cover';
 import { Skeleton, SkeletonGroup } from '@/components/skeleton';
 import { Colors } from '@/constants/theme';
 import { api, User } from '@/utils/api';
-import { confirm } from '@/utils/confirm';
+import { confirm, notify } from '@/utils/confirm';
 import { daysBetween, startOfDay } from '@/utils/date';
 import { formatNu } from '@/utils/format';
 import { PhotoKind, pickPhoto } from '@/utils/photos';
@@ -31,15 +31,13 @@ async function signOut() {
 }
 
 function confirmSignOut() {
-  confirm('Log out?', 'You will need your password to sign in again.', 'Log out', signOut);
+  confirm('Log out?', 'You will need your PIN to sign in again.', 'Log out', signOut);
 }
 
 function showAbout() {
   const title = 'Cash Flow';
   const message = `Version ${Constants.expoConfig?.version ?? '—'}\nMade by Pema Rinchen`;
-  // Alert does nothing on web.
-  if (Platform.OS === 'web') window.alert(`${title}\n${message}`);
-  else Alert.alert(title, message);
+  notify(title, message);
 }
 
 function Stat({ value, label, first }: { value: string; label: string; first?: boolean }) {
@@ -221,8 +219,8 @@ export default function ProfileScreen() {
     }
   };
 
-  const changePassword = () => {
-    if (user) router.push({ pathname: '/forgot-password', params: { name: user.name, email: user.email } });
+  const changePin = () => {
+    router.push('/change-pin');
   };
 
   return (
@@ -311,8 +309,8 @@ export default function ProfileScreen() {
               onPress={() => router.navigate('/budget')}
               first
             />
-            <Row icon="flag-outline" label="Goals & dues" color={Colors.pink} onPress={() => router.navigate('/goals')} />
-            {user && <Row icon="lock-closed-outline" label="Change password" onPress={changePassword} />}
+            <Row icon="flag-outline" label="Goals & debts" color={Colors.pink} onPress={() => router.navigate('/goals')} />
+            {user && <Row icon="lock-closed-outline" label="Change PIN" onPress={changePin} />}
             <Row icon="heart-outline" label="About Cash Flow" sub="Made by Pema Rinchen" onPress={showAbout} />
             <Row icon="log-out-outline" label="Log out" onPress={confirmSignOut} danger />
           </View>
