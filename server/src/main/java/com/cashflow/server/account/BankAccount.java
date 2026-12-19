@@ -11,6 +11,10 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * <p>
  * The balance is whole minor units (1 Nu. = 100), so sums and comparisons never
  * suffer from floating point.
+ * <p>
+ * {@code balanceMinor} is the opening figure, typed in when the account was added,
+ * plus the repayments of debts since deleted. The balance the app shows adds to it
+ * everything still recorded against the account.
  */
 @Document("bank_accounts")
 public record BankAccount(@Id String id, String userId, String name, String purpose, long balanceMinor,

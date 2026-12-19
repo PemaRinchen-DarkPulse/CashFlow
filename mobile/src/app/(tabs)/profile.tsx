@@ -75,39 +75,40 @@ function ProfileSkeleton({ topInset }: { topInset: number }) {
   );
 }
 
+// One line of the settings list: a plain icon, the label, an optional value, and a chevron.
 function Row({
   icon,
   label,
-  sub,
-  color = Colors.purple,
+  value,
   onPress,
   danger,
   first,
 }: {
   icon: IconName;
   label: string;
-  sub?: string;
-  color?: string;
+  value?: string;
   onPress: () => void;
   danger?: boolean;
   first?: boolean;
 }) {
-  const tone = danger ? Colors.red : color;
+  const tone = danger ? Colors.red : Colors.text;
   return (
-    <Pressable
-      style={({ pressed }) => [styles.row, !first && styles.divider, pressed && styles.pressed]}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}>
-      <View style={[styles.rowIcon, { backgroundColor: `${tone}1F` }]}>
-        <Ionicons name={icon} size={20} color={tone} />
-      </View>
-      <View style={styles.rowBody}>
-        <Text style={[styles.rowText, danger && { color: tone }]}>{label}</Text>
-        {!!sub && <Text style={styles.rowSub}>{sub}</Text>}
-      </View>
-      <Ionicons name="chevron-forward" size={18} color={Colors.inactive} />
-    </Pressable>
+    <>
+      {/* Starts under the label, not the icon. */}
+      {!first && <View style={styles.divider} />}
+      <Pressable
+        style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={label}>
+        <Ionicons name={icon} size={24} color={tone} />
+        <Text style={[styles.rowText, danger && { color: tone }]} numberOfLines={1}>
+          {label}
+        </Text>
+        {!!value && <Text style={styles.rowValue}>{value}</Text>}
+        {!danger && <Ionicons name="chevron-forward" size={16} color={Colors.inactive} />}
+      </Pressable>
+    </>
   );
 }
 
@@ -291,7 +292,12 @@ export default function ProfileScreen() {
                 <Stat value={daysJoined(user.createdAt)} label="Days joined" />
               </View>
               {accounts ? (
-                <AccountsSection accounts={accounts} onAdd={addAccount} onRemove={removeAccount} />
+                <AccountsSection
+                  accounts={accounts}
+                  onAdd={addAccount}
+                  onRemove={removeAccount}
+                  onChanged={() => setAttempt((n) => n + 1)}
+                />
               ) : (
                 !accountError && <AccountsSkeleton />
               )}
@@ -299,20 +305,24 @@ export default function ProfileScreen() {
           )}
 
           <Text style={styles.sectionTitle} accessibilityRole="header">
-            More
+            Settings
           </Text>
           <View style={styles.panel}>
+            <Row icon="pie-chart-outline" label="Manage budgets" onPress={() => router.navigate('/budget')} first />
+            <Row icon="flag-outline" label="Goals & debts" onPress={() => router.navigate('/goals')} />
+          </View>
+          <View style={[styles.panel, styles.group]}>
+            {user && <Row icon="lock-closed-outline" label="Change PIN" onPress={changePin} first />}
             <Row
-              icon="pie-chart-outline"
-              label="Manage budgets"
-              color={Colors.orange}
-              onPress={() => router.navigate('/budget')}
-              first
+              icon="information-circle-outline"
+              label="About Cash Flow"
+              value={`v${Constants.expoConfig?.version ?? '—'}`}
+              onPress={showAbout}
+              first={!user}
             />
-            <Row icon="flag-outline" label="Goals & debts" color={Colors.pink} onPress={() => router.navigate('/goals')} />
-            {user && <Row icon="lock-closed-outline" label="Change PIN" onPress={changePin} />}
-            <Row icon="heart-outline" label="About Cash Flow" sub="Made by Pema Rinchen" onPress={showAbout} />
-            <Row icon="log-out-outline" label="Log out" onPress={confirmSignOut} danger />
+          </View>
+          <View style={[styles.panel, styles.group]}>
+            <Row icon="log-out-outline" label="Log out" onPress={confirmSignOut} danger first />
           </View>
         </View>
       </ScrollView>
@@ -345,18 +355,17 @@ const styles = StyleSheet.create({
   sectionTitle: { marginTop: 28, marginBottom: 12, fontSize: 20, fontWeight: '700', color: Colors.text },
   panel: {
     paddingHorizontal: 16,
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.card,
   },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 72, paddingVertical: 16 },
-  divider: { borderTopWidth: 1, borderTopColor: Colors.track },
+  group: { marginTop: 12 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 16 },
+  divider: { marginLeft: 36, borderTopWidth: 1, borderTopColor: Colors.track },
   pressed: { opacity: 0.7 },
-  rowIcon: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  rowBody: { flex: 1 },
-  rowText: { fontSize: 15, fontWeight: '600', color: Colors.text },
-  rowSub: { marginTop: 4, fontSize: 12, color: Colors.muted },
+  rowText: { flex: 1, fontSize: 15, color: Colors.text },
+  rowValue: { fontSize: 13, color: Colors.muted },
   identity: { alignItems: 'center', marginTop: 12 },
   name: { fontSize: 28, fontWeight: '700', textAlign: 'center', color: Colors.text },
   email: { marginTop: 4, fontSize: 15, color: Colors.muted },
@@ -364,7 +373,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     marginTop: 20,
     paddingVertical: 16,
-    borderRadius: 24,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.card,

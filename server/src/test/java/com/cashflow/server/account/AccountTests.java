@@ -17,8 +17,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
+import com.cashflow.server.debt.Debt;
+import com.cashflow.server.move.Move;
+import com.cashflow.server.transaction.Transaction;
+import com.cashflow.server.transfer.Transfer;
 import com.cashflow.server.user.User;
 import com.cashflow.server.user.UserRepository;
 import com.mongodb.client.result.DeleteResult;
@@ -61,6 +66,10 @@ class AccountTests {
 	void givenUser() {
 		when(users.findById("7")).thenReturn(Optional.of(user));
 		doReturn(0L).when(mongo).count(any(Query.class), eq(BankAccount.class));
+		doReturn(List.of()).when(mongo).find(any(Query.class), eq(Transaction.class));
+		doReturn(List.of()).when(mongo).find(any(Query.class), eq(Debt.class));
+		doReturn(List.of()).when(mongo).find(any(Query.class), eq(Move.class));
+		doReturn(List.of()).when(mongo).find(any(Query.class), eq(Transfer.class));
 		// Stands in for the database handing out an id.
 		doAnswer(call -> {
 			BankAccount a = call.getArgument(0);
@@ -154,6 +163,44 @@ class AccountTests {
 		ArgumentCaptor<Query> query = ArgumentCaptor.forClass(Query.class);
 		verify(mongo).find(query.capture(), eq(BankAccount.class));
 		assertEquals("7", query.getValue().getQueryObject().get("userId"));
+	}
+
+	private static Transaction recorded(String type, long amountMinor, String accountId) {
+		return new Transaction("t", "7", type, "T", amountMinor, "Other", "2026-12-01", null, accountId, Instant.EPOCH,
+				true);
+	}
+
+	@Test
+	void theBalanceFollowsWhatWasRecordedAgainstTheAccount() throws Exception {
+		doReturn(List.of(new BankAccount("a1", "7", "Druk PNB", "Daily", 100000L, Instant.EPOCH),
+				new BankAccount("a2", "7", "BOB", "Savings", 0L, Instant.EPOCH)))
+			.when(mongo)
+			.find(any(Query.class), eq(BankAccount.class));
+		doReturn(List.of(recorded("expense", 30000L, "a1"), recorded("income", 5000L, "a1"),
+				recorded("expense", 2000L, "a2")))
+			.when(mongo)
+			.find(any(Query.class), eq(Transaction.class));
+		doReturn(List.of(new Debt("d1", "7", "owe", "Dorji", 100000L, 10000L, null, Instant.EPOCH,
+				Map.of("a1", -10000L))))
+			.when(mongo)
+			.find(any(Query.class), eq(Debt.class));
+		doReturn(List.of(new Move("m1", "7", "b1", "2026-12", "b2", null, "2026-12", 40000L, "a1", "a2",
+				Instant.EPOCH)))
+			.when(mongo)
+			.find(any(Query.class), eq(Move.class));
+		doReturn(List.of(new Transfer("x1", "7", "a2", "a1", 10000L, null, Instant.EPOCH))).when(mongo)
+			.find(any(Query.class), eq(Transfer.class));
+
+		mvc.perform(get("/api/accounts").with(signedIn()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.accounts[0].balance").value(350.0))
+			// Spending more than was there is shown rather than refused.
+			.andExpect(jsonPath("$.accounts[1].balance").value(280.0));
+
+		ArgumentCaptor<Query> query = ArgumentCaptor.forClass(Query.class);
+		verify(mongo).find(query.capture(), eq(Transaction.class));
+		assertEquals("7", query.getValue().getQueryObject().get("userId"));
+		assertEquals(true, query.getValue().getQueryObject().get("counted"));
 	}
 
 	@Test

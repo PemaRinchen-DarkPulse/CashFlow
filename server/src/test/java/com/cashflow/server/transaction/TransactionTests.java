@@ -65,7 +65,7 @@ class TransactionTests {
 			null);
 
 	private final Transaction salary = new Transaction("t1", "7", "income", "Salary", 265000L, "Salary", "2026-12-01",
-			null, "a1", Instant.parse("2026-12-01T08:00:00Z"));
+			null, "a1", Instant.parse("2026-12-01T08:00:00Z"), true);
 
 	@BeforeEach
 	void givenUser() {
@@ -75,7 +75,7 @@ class TransactionTests {
 		doAnswer(call -> {
 			Transaction t = call.getArgument(0);
 			return new Transaction("t1", t.userId(), t.type(), t.title(), t.amountMinor(), t.category(), t.date(),
-					t.budgetId(), t.accountId(), t.createdAt());
+					t.budgetId(), t.accountId(), t.createdAt(), t.counted());
 		}).when(mongo).insert(any(Transaction.class));
 	}
 
@@ -134,6 +134,7 @@ class TransactionTests {
 		assertEquals("7", saved.getValue().userId());
 		assertEquals(24050L, saved.getValue().amountMinor());
 		assertNull(saved.getValue().category());
+		assertEquals(true, saved.getValue().counted());
 	}
 
 	@Test

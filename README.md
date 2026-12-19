@@ -103,11 +103,19 @@ All requests and responses are JSON. Errors look like `{ "error": "<code>", "mes
 | `DELETE /api/goals/{id}/photo` | | Nothing (204) |
 | `GET /api/debts` | | `debts` |
 | `POST /api/debts` | `direction` (`owe` or `owed`), `name`, `total`, `note` (optional) | `debt` |
-| `PATCH /api/debts/{id}` | any of `direction`, `name`, `total`, `paid`, `note` (`""` clears it) | `debt` |
+| `PATCH /api/debts/{id}` | any of `direction`, `name`, `total`, `paid`, `note` (`""` clears it), and `accountId` with `paid` | `debt` |
 | `DELETE /api/debts/{id}` | | Nothing (204) |
 
+| `GET /api/moves` | | `moves` |
+| `POST /api/moves` | `fromBudgetId`, `fromMonth` and `toMonth` (`YYYY-MM`), `toBudgetId` or `toGoalId`, `amount`, `fromAccountId` and `toAccountId` (both or neither) | `move` |
+| `DELETE /api/moves/{id}` | | Nothing (204), undoing the move |
+| `GET /api/transfers` | | `transfers` |
+| `POST /api/transfers` | `fromAccountId`, `toAccountId`, `amount`, `budgetId` (optional, the budget the money belongs to) | `transfer` |
+| `DELETE /api/transfers/{id}` | | Nothing (204), undoing the transfer |
+
+- A move sets this or last month's leftover budget money aside for another budget or a goal. It is neither income nor spending.
 - Goal and debt routes need the token. `paid` is the new running total, not an amount to add, and can never exceed `total` (409 `paid_exceeds_total`).
-- Up to 50 goals and 200 debts per user. Recording a payment does not change any bank account balance.
+- Up to 50 goals and 200 debts per user. A debt repayment sent with an `accountId` comes out of (or goes into) that bank account. So does a saved expense or income that names one. `balance` from `GET /api/accounts` is the opening figure plus those movements (including repayments from debts since deleted), and can go below zero.
 
 - Codes last 10 minutes, allow 5 tries and can be resent after 30 seconds.
 - Passwords are 8 to 72 characters and stored as BCrypt hashes.

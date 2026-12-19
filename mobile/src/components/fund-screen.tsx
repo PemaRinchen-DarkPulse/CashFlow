@@ -8,74 +8,32 @@ import { EmptyState } from '@/components/empty-state';
 import { Skeleton, SkeletonGroup } from '@/components/skeleton';
 import { Colors } from '@/constants/theme';
 import { call, isSessionError } from '@/utils/authed-api';
-import { SHORT_MONTHS } from '@/utils/date';
 import { formatNu } from '@/utils/format';
+import { FUND_NAMES, FundBudget, monthsOf, round2, Spending } from '@/utils/funds';
+import { Move } from '@/utils/moves';
 import { currentSession, rememberedToken } from '@/utils/session';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
-type Budget = { id: string; name: string; icon: string; color: string; limit: number; createdAt: string };
-
-/** The part of a saved transaction this page needs. */
-type Spending = { type: 'income' | 'expense'; amount: number; date: string; budgetId?: string | null };
+type Budget = FundBudget & { name: string; icon: string; color: string };
 
 export type FundKey = 'emergency' | 'personal' | 'family';
 
 // Each fund is the budget with this name; whatever is not spent from it each month stays in it.
 const FUNDS: Record<FundKey, { title: string; budgetName: string; match: RegExp; icon: IconName; color: string }> = {
-  emergency: { title: 'Emergency fund', budgetName: 'Emergency fund', match: /emergency/i, icon: 'shield-checkmark', color: Colors.green },
-  personal: { title: 'Personal saving', budgetName: 'Personal saving', match: /personal/i, icon: 'wallet', color: Colors.purple },
-  family: { title: 'Family support', budgetName: 'Family support', match: /family/i, icon: 'people', color: Colors.pink },
+  emergency: { title: 'Emergency fund', budgetName: 'Emergency fund', match: FUND_NAMES.emergency, icon: 'shield-checkmark', color: Colors.green },
+  personal: { title: 'Personal saving', budgetName: 'Personal saving', match: FUND_NAMES.personal, icon: 'wallet', color: Colors.purple },
+  family: { title: 'Family support', budgetName: 'Family support', match: FUND_NAMES.family, icon: 'people', color: Colors.pink },
 };
 
 const money = (amount: number) => formatNu(amount, Number.isInteger(amount) ? 0 : 2);
-const round2 = (amount: number) => Math.round(amount * 100) / 100;
-
-type Month = { label: string; limit: number; spent: number; net: number; current: boolean };
-
-const monthKey = (year: number, month: number) => `${year}-${String(month + 1).padStart(2, '0')}`;
-
-/**
- * One row per month, newest first, from the month the budget was made (or its earliest expense, if
- * that is older) up to this one. A month's spent is the expenses filed under this budget that are dated
- * in it; the monthly limit is set aside every month.
- */
-function monthsOf(budget: Budget, spending: Spending[], now: Date): Month[] {
-  const spentIn = new Map<string, number>();
-  for (const t of spending) {
-    if (t.type !== 'expense' || t.budgetId !== budget.id) continue;
-    const key = t.date.slice(0, 7);
-    spentIn.set(key, round2((spentIn.get(key) ?? 0) + t.amount));
-  }
-
-  const made = new Date(budget.createdAt);
-  let first = made.getFullYear() * 12 + made.getMonth();
-  for (const key of spentIn.keys()) {
-    first = Math.min(first, Number(key.slice(0, 4)) * 12 + Number(key.slice(5)) - 1);
-  }
-  const last = now.getFullYear() * 12 + now.getMonth();
-
-  const rows: Month[] = [];
-  for (let m = last; m >= Math.min(first, last); m--) {
-    const year = Math.floor(m / 12);
-    const month = m % 12;
-    const spent = spentIn.get(monthKey(year, month)) ?? 0;
-    rows.push({
-      label: `${SHORT_MONTHS[month]} ${year}`,
-      limit: budget.limit,
-      spent,
-      net: round2(budget.limit - spent),
-      current: m === last,
-    });
-  }
-  return rows;
-}
 
 /** One fund's page: what is left unspent in the budget that carries its name. */
 export function FundScreen({ fund: key }: { fund: FundKey }) {
   // null until the budgets have loaded.
   const [budgets, setBudgets] = useState<Budget[] | null>(null);
   const [spending, setSpending] = useState<Spending[]>([]);
+  const [moves, setMoves] = useState<Move[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -86,18 +44,20 @@ export function FundScreen({ fund: key }: { fund: FundKey }) {
         const token = currentSession()?.token ?? (await rememberedToken());
         if (cancelled) return;
         if (!token) return router.replace('/');
-        // Both are needed for a true figure, so neither is shown without the other.
-        const [result, saved] = await Promise.all([
+        // All are needed for a true figure, so none is shown without the others.
+        const [result, saved, moved] = await Promise.all([
           call<{ budgets: Budget[] }>('/api/budgets'),
           call<{ transactions: Spending[] }>('/api/transactions'),
+          call<{ moves: Move[] }>('/api/moves'),
         ]);
         if (cancelled) return;
-        if (result.ok && saved.ok) {
+        if (result.ok && saved.ok && moved.ok) {
+          setMoves(moved.data.moves);
           setBudgets(result.data.budgets);
           setSpending(saved.data.transactions);
           setLoadError(null);
         } else {
-          const failed = !result.ok ? result : !saved.ok ? saved : null;
+          const failed = !result.ok ? result : !saved.ok ? saved : !moved.ok ? moved : null;
           if (failed && !isSessionError(failed.code)) setLoadError(failed.message);
         }
       })();
@@ -118,9 +78,9 @@ export function FundScreen({ fund: key }: { fund: FundKey }) {
   const fund = FUNDS[key];
   const budget = budgets?.find((b) => fund.match.test(b.name));
   const now = new Date();
-  const months = budget ? monthsOf(budget, spending, now) : [];
-  const setAside = round2(months.reduce((sum, m) => sum + m.limit, 0));
-  const takenOut = round2(months.reduce((sum, m) => sum + m.spent, 0));
+  const months = budget ? monthsOf(budget, spending, moves, now) : [];
+  const setAside = round2(months.reduce((sum, m) => sum + m.has, 0));
+  const takenOut = round2(months.reduce((sum, m) => sum + m.spent + m.out, 0));
   const net = round2(setAside - takenOut);
   const usedPct = setAside > 0 ? Math.round((takenOut / setAside) * 100) : 0;
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
@@ -227,7 +187,7 @@ export function FundScreen({ fund: key }: { fund: FundKey }) {
             </View>
 
             {months.map((m) => {
-              const pct = m.limit > 0 ? Math.round((m.spent / m.limit) * 100) : 0;
+              const pct = m.has > 0 ? Math.round(((m.spent + m.out) / m.has) * 100) : 0;
               const color = statusColor(pct, budget.color);
               return (
                 <View key={m.label} style={styles.item}>
@@ -253,8 +213,10 @@ export function FundScreen({ fund: key }: { fund: FundKey }) {
                     <View style={styles.flex}>
                       <Text style={styles.itemSpent}>{money(m.spent)}</Text>
                       <Text style={[styles.itemSub, m.net < 0 && { color: Colors.red }]}>
-                        of {money(m.limit)} · {m.net >= 0 ? `${money(m.net)} kept` : `over by ${money(-m.net)}`}
+                        of {money(m.has)} · {m.net >= 0 ? `${money(m.net)} kept` : `over by ${money(-m.net)}`}
                       </Text>
+                      {m.in > 0 && <Text style={styles.itemSub}>{money(m.in)} moved in</Text>}
+                      {m.out > 0 && <Text style={styles.itemSub}>{money(m.out)} moved out</Text>}
                     </View>
                   </View>
                 </View>
@@ -363,7 +325,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.card,
     borderWidth: 1,
     borderColor: Colors.border,
-    borderRadius: 20,
+    borderRadius: 16,
     padding: 16,
     marginBottom: 12,
     gap: 16,

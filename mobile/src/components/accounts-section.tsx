@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AuthButton, AuthField, InputRef } from '@/components/auth-form';
 import { FormSheet, formStyles } from '@/components/form-sheet';
 import { Skeleton } from '@/components/skeleton';
+import { Transfers } from '@/components/transfers';
 import { Colors } from '@/constants/theme';
 import { confirm } from '@/utils/confirm';
 import { formatNu } from '@/utils/format';
@@ -26,11 +27,14 @@ export function AccountsSection({
   accounts,
   onAdd,
   onRemove,
+  onChanged,
 }: {
   accounts: Account[];
   /** Resolves to an error message, or null once the account is saved. */
   onAdd: (account: NewAccount) => Promise<string | null>;
   onRemove: (account: Account) => void;
+  /** Called after a transfer, when balances need loading again. */
+  onChanged: () => void;
 }) {
   const [adding, setAdding] = useState(false);
   // A new key gives each opening an empty form.
@@ -87,6 +91,8 @@ export function AccountsSection({
           );
         })}
       </View>
+
+      {accounts.length > 0 && <Transfers accounts={accounts} onChanged={onChanged} />}
 
       <AccountForm
         key={formKey}

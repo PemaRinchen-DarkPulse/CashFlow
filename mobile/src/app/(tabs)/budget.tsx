@@ -8,12 +8,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthButton, AuthField, InputRef } from '@/components/auth-form';
 import { EmptyState } from '@/components/empty-state';
 import { FormSheet, formStyles } from '@/components/form-sheet';
+import { Destination, MoveForm, MoveSource } from '@/components/move-form';
 import { Skeleton, SkeletonGroup } from '@/components/skeleton';
 import { Colors } from '@/constants/theme';
 import { api } from '@/utils/api';
 import { call } from '@/utils/authed-api';
-import { confirm } from '@/utils/confirm';
+import { confirm, notify } from '@/utils/confirm';
+import { addMonths, toIsoDay } from '@/utils/date';
 import { formatNu } from '@/utils/format';
+import { isFundName } from '@/utils/funds';
+import { Move, movedIn, movedOut } from '@/utils/moves';
 import { currentSession, forgetToken, rememberedToken } from '@/utils/session';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -24,9 +28,13 @@ type Budget = {
   icon: IconName;
   color: string;
   limit: number;
+  createdAt: string;
   /** What was spent from it this month: the expenses filed under it. */
   spent: number;
 };
+
+type Spending = { type: string; amount: number; date: string; budgetId?: string | null };
+type Goal = { id: string; name: string; total: number; paid: number };
 
 /** A budget as the server stores it: the limit and how it looks. What was spent comes from the ledger. */
 type ServerBudget = Omit<Budget, 'icon' | 'spent'> & { icon: string };
@@ -62,6 +70,25 @@ const ICON_OPTIONS: { icon: IconName; color: string }[] = [
 
 const ICON_PER_ROW = 5;
 
+const round2 = (amount: number) => Math.round(amount * 100) / 100;
+const money = (amount: number) => formatNu(amount, Number.isInteger(amount) ? 0 : 2);
+
+/** This month's and last month's keys, as "YYYY-MM". */
+const recentMonths = () => {
+  const now = Date.now();
+  return [toIsoDay(now).slice(0, 7), toIsoDay(addMonths(now, -1)).slice(0, 7)];
+};
+
+/** The expenses filed under each budget in one month, in Nu. */
+function spentIn(month: string, spending: Spending[]) {
+  const spent: Record<string, number> = {};
+  for (const t of spending) {
+    if (t.type !== 'expense' || !t.budgetId || !t.date.startsWith(month)) continue;
+    spent[t.budgetId] = round2((spent[t.budgetId] ?? 0) + t.amount);
+  }
+  return spent;
+}
+
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -91,18 +118,24 @@ function ProgressBar({ pct, color, height = 8 }: { pct: number; color: string; h
 export default function BudgetScreen() {
   // null until the first fetch finishes.
   const [saved, setBudgets] = useState<Budget[] | null>(null);
-  // This month's expenses per budget id, in Nu.
-  const [spentById, setSpentById] = useState<Record<string, number>>({});
+  const [spending, setSpending] = useState<Spending[]>([]);
+  const [moves, setMoves] = useState<Move[]>([]);
+  // What the move form offers. null until loaded, or if they could not be.
+  const [goals, setGoals] = useState<Goal[] | null>(null);
+  const [accounts, setAccounts] = useState<{ id: string; name: string }[] | null>(null);
+  const [source, setSource] = useState<MoveSource | null>(null);
+  const [moveOpen, setMoveOpen] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<Budget | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [formKey, setFormKey] = useState(0);
 
-  const budgets = useMemo(
-    () => saved?.map((b) => ({ ...b, spent: spentById[b.id] ?? 0 })) ?? null,
-    [saved, spentById],
-  );
+  const [thisMonth, lastMonth] = recentMonths();
+  const budgets = useMemo(() => {
+    const spent = spentIn(thisMonth, spending);
+    return saved?.map((b) => ({ ...b, spent: spent[b.id] ?? 0 })) ?? null;
+  }, [saved, spending, thisMonth]);
 
   useFocusEffect(
     useCallback(() => {
@@ -112,28 +145,25 @@ export default function BudgetScreen() {
         if (cancelled) return;
         if (!token) return router.replace('/');
 
-        // Both are needed for a true figure, so neither is shown without the other.
-        const [result, ledger] = await Promise.all([
+        // The first three are all needed for a true figure, so none is shown without the others.
+        const [result, ledger, moved, goalList, accountList] = await Promise.all([
           api<{ budgets: ServerBudget[] }>('/api/budgets', { token }),
-          call<{ transactions: { type: string; amount: number; date: string; budgetId?: string | null }[] }>(
-            '/api/transactions',
-          ),
+          call<{ transactions: Spending[] }>('/api/transactions'),
+          call<{ moves: Move[] }>('/api/moves'),
+          call<{ goals: Goal[] }>('/api/goals'),
+          call<{ accounts: { id: string; name: string }[] }>('/api/accounts'),
         ]);
         if (cancelled) return;
-        if (result.ok && ledger.ok) {
-          const month = new Date();
-          const key = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
-          const spent: Record<string, number> = {};
-          for (const t of ledger.data.transactions) {
-            if (t.type !== 'expense' || !t.budgetId || !t.date.startsWith(key)) continue;
-            spent[t.budgetId] = Math.round(((spent[t.budgetId] ?? 0) + t.amount) * 100) / 100;
-          }
-          setSpentById(spent);
+        if (goalList.ok) setGoals(goalList.data.goals);
+        if (accountList.ok) setAccounts(accountList.data.accounts);
+        if (result.ok && ledger.ok && moved.ok) {
+          setSpending(ledger.data.transactions);
+          setMoves(moved.data.moves);
           setBudgets(result.data.budgets.map(fromServer));
           setLoadError(null);
         } else if (!result.ok && isSessionError(result.code)) await signOut();
         else {
-          const failed = !result.ok ? result : !ledger.ok ? ledger : null;
+          const failed = !result.ok ? result : !ledger.ok ? ledger : !moved.ok ? moved : null;
           // An ended session is already on its way to sign-in, so there is nothing to show here.
           if (failed && !isSessionError(failed.code)) setLoadError(failed.message);
         }
@@ -154,16 +184,86 @@ export default function BudgetScreen() {
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const daysLeft = daysInMonth - now.getDate() + 1;
 
-  const { totalLimit, totalSpent } = useMemo(
-    () => ({
-      totalLimit: (budgets ?? []).reduce((sum, b) => sum + b.limit, 0),
-      totalSpent: (budgets ?? []).reduce((sum, b) => sum + b.spent, 0),
-    }),
-    [budgets],
+  /** What one budget has this month to spend, and what of it is still there. */
+  const figuresOf = (b: Budget) => {
+    const has = round2(b.limit + movedIn(moves, b.id, thisMonth));
+    return { has, left: round2(has - movedOut(moves, b.id, thisMonth) - b.spent) };
+  };
+  // What all of them have this month: the limits, plus money moved in, less money moved away.
+  const available = round2(
+    (budgets ?? []).reduce((sum, b) => sum + figuresOf(b).has - movedOut(moves, b.id, thisMonth), 0),
   );
-  const left = totalLimit - totalSpent;
-  const usedPct = totalLimit > 0 ? Math.round((totalSpent / totalLimit) * 100) : 0;
+  const totalSpent = (budgets ?? []).reduce((sum, b) => sum + b.spent, 0);
+  const left = round2(available - totalSpent);
+  const usedPct = available > 0 ? Math.round((totalSpent / available) * 100) : 0;
   const perDay = left > 0 ? left / daysLeft : 0;
+
+  // Budgets that still have, or have already moved, some of last month's money. A fund keeps its own.
+  const lastSpent = spentIn(lastMonth, spending);
+  const lastLeftovers = (budgets ?? [])
+    .filter((b) => !isFundName(b.name))
+    .filter((b) => toIsoDay(Date.parse(b.createdAt)).slice(0, 7) <= lastMonth || lastSpent[b.id] !== undefined)
+    .map((b) => ({
+      budget: b,
+      left: round2(
+        b.limit + movedIn(moves, b.id, lastMonth) - movedOut(moves, b.id, lastMonth) - (lastSpent[b.id] ?? 0),
+      ),
+      moved: moves.filter((m) => m.fromBudgetId === b.id && m.fromMonth === lastMonth),
+    }))
+    .filter((row) => row.left > 0 || row.moved.length > 0);
+
+  const nameOf = (m: Move) =>
+    (m.toGoalId ? goals?.find((g) => g.id === m.toGoalId)?.name : budgets?.find((b) => b.id === m.toBudgetId)?.name) ??
+    (m.toGoalId ? 'a goal' : 'a deleted budget');
+
+  const openMove = (b: Budget, month: string, available: number) => {
+    setSource({ budgetId: b.id, name: b.name, month, left: available });
+    setFormKey((k) => k + 1);
+    setMoveOpen(true);
+  };
+
+  const destinations: Destination[] = [
+    ...(budgets ?? [])
+      .filter((b) => b.id !== source?.budgetId)
+      .map((b) => ({ key: `budget:${b.id}`, label: b.name, icon: b.icon, color: b.color })),
+    ...(goals ?? [])
+      .filter((g) => g.total > g.paid)
+      .map((g) => ({
+        key: `goal:${g.id}`,
+        label: g.name,
+        icon: 'flag' as const,
+        color: Colors.purple,
+        room: round2(g.total - g.paid),
+      })),
+  ];
+
+  const undo = (m: Move) =>
+    confirm('Undo move', `Take ${money(m.amount)} back from ${nameOf(m)}?`, 'Undo', async () => {
+      const result = await call<null>(`/api/moves/${m.id}`, { method: 'DELETE' });
+      if (!result.ok && result.code !== 'move_not_found') return notify('Could not undo', result.message);
+      setAttempt((n) => n + 1);
+    });
+
+  const moveLine = (m: Move, text: string) => (
+    <View key={m.id} style={styles.moveLine}>
+      <Text style={[styles.itemSub, styles.moveText]}>{text}</Text>
+      <Pressable onPress={() => undo(m)} hitSlop={12} accessibilityRole="button" accessibilityLabel={`Undo: ${text}`}>
+        <Text style={styles.moveBtnText}>Undo</Text>
+      </Pressable>
+    </View>
+  );
+
+  const moveButton = (name: string, onPress: () => void) => (
+    <Pressable
+      style={({ pressed }) => [styles.moveBtn, pressed && styles.pressed]}
+      onPress={onPress}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={`Move ${name} leftover`}>
+      <Ionicons name="swap-horizontal" size={16} color={Colors.purple} />
+      <Text style={styles.moveBtnText}>Move</Text>
+    </Pressable>
+  );
 
   const openAdd = () => {
     // Adding to a list that has not loaded would hide what is already there.
@@ -254,7 +354,7 @@ export default function BudgetScreen() {
                 <View>
                   <Text style={styles.summaryLabel}>Total Spent</Text>
                   <Text style={styles.summaryAmount}>{formatNu(totalSpent)}</Text>
-                  <Text style={styles.summaryOf}>of {formatNu(totalLimit)} budget</Text>
+                  <Text style={styles.summaryOf}>of {formatNu(available)} budget</Text>
                 </View>
                 <View style={styles.pctBadge}>
                   <Text style={styles.pctText}>{usedPct}%</Text>
@@ -307,12 +407,16 @@ export default function BudgetScreen() {
             )}
 
             {budgets.map((b) => {
-              const pct = b.limit > 0 ? Math.round((b.spent / b.limit) * 100) : 0;
+              const { has, left: remaining } = figuresOf(b);
+              const pct = has > 0 ? Math.round((b.spent / has) * 100) : 0;
               const color = statusColor(pct, b.color);
-              const remaining = b.limit - b.spent;
               return (
-                <View key={b.id} style={styles.item}>
-                  <View style={styles.itemTop}>
+                <Pressable key={b.id} style={styles.item} onPress={() => openEdit(b)} accessible={false}>
+                  <Pressable
+                    style={styles.itemTop}
+                    onPress={() => openEdit(b)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit ${b.name} budget`}>
                     <View style={[styles.itemIcon, { backgroundColor: `${b.color}22`, borderColor: `${b.color}33` }]}>
                       <Ionicons name={b.icon} size={22} color={b.color} />
                     </View>
@@ -325,29 +429,58 @@ export default function BudgetScreen() {
                       </Text>
                     </View>
                     <Text style={[styles.itemPct, { color }]}>{pct}%</Text>
-                  </View>
+                  </Pressable>
                   <ProgressBar pct={pct} color={color} />
                   <View style={styles.itemBottom}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.itemSpent}>{formatNu(b.spent)}</Text>
                       <Text style={[styles.itemSub, remaining < 0 && { color: Colors.red }]}>
-                        of {formatNu(b.limit)} ·{' '}
-                        {remaining >= 0 ? `${formatNu(remaining)} left` : `over by ${formatNu(-remaining)}`}
+                        of {money(has)} ·{' '}
+                        {remaining >= 0 ? `${money(remaining)} left` : `over by ${money(-remaining)}`}
                       </Text>
                     </View>
-                    <Pressable
-                      style={styles.editBtn}
-                      onPress={() => openEdit(b)}
-                      hitSlop={8}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Edit ${b.name} budget`}>
-                      <Ionicons name="create-outline" size={16} color={Colors.purple} />
-                      <Text style={styles.editText}>Edit</Text>
-                    </Pressable>
+                    {remaining > 0 && moveButton(b.name, () => openMove(b, thisMonth, remaining))}
                   </View>
-                </View>
+                  {moves
+                    .filter((m) => m.toBudgetId === b.id && m.toMonth === thisMonth)
+                    .map((m) =>
+                      moveLine(
+                        m,
+                        `${money(m.amount)} moved in from ${budgets.find((x) => x.id === m.fromBudgetId)?.name ?? 'a deleted budget'}`,
+                      ),
+                    )}
+                  {moves
+                    .filter((m) => m.fromBudgetId === b.id && m.fromMonth === thisMonth)
+                    .map((m) => moveLine(m, `${money(m.amount)} moved to ${nameOf(m)}`))}
+                </Pressable>
               );
             })}
+
+            {lastLeftovers.length > 0 && (
+              <>
+                <View style={styles.sectionRow}>
+                  <Text style={styles.sectionTitle}>Left over from {MONTHS[(now.getMonth() + 11) % 12]}</Text>
+                </View>
+                {lastLeftovers.map(({ budget: b, left: available, moved }) => (
+                  <View key={b.id} style={styles.item}>
+                    <View style={styles.itemTop}>
+                      <View
+                        style={[styles.itemIcon, { backgroundColor: `${b.color}22`, borderColor: `${b.color}33` }]}>
+                        <Ionicons name={b.icon} size={22} color={b.color} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.itemName} numberOfLines={1}>
+                          {b.name}
+                        </Text>
+                        <Text style={styles.itemSub}>{money(Math.max(available, 0))} left</Text>
+                      </View>
+                      {available > 0 && moveButton(b.name, () => openMove(b, lastMonth, available))}
+                    </View>
+                    {moved.map((m) => moveLine(m, `${money(m.amount)} moved to ${nameOf(m)}`))}
+                  </View>
+                ))}
+              </>
+            )}
           </>
         )}
       </ScrollView>
@@ -359,6 +492,20 @@ export default function BudgetScreen() {
         onClose={() => setFormOpen(false)}
         onSave={save}
         onDelete={remove}
+      />
+      <MoveForm
+        key={`move-${formKey}`}
+        visible={moveOpen}
+        source={source}
+        destinations={destinations}
+        accounts={accounts}
+        moves={moves}
+        toMonth={thisMonth}
+        onClose={() => setMoveOpen(false)}
+        onSaved={() => {
+          setMoveOpen(false);
+          setAttempt((n) => n + 1);
+        }}
       />
     </SafeAreaView>
   );
@@ -613,7 +760,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.card,
     borderWidth: 1,
     borderColor: Colors.border,
-    borderRadius: 20,
+    borderRadius: 16,
     padding: 16,
     marginBottom: 12,
     gap: 16,
@@ -625,7 +772,7 @@ const styles = StyleSheet.create({
   itemPct: { fontSize: 18, fontWeight: '700' },
   itemBottom: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   itemSpent: { fontSize: 20, fontWeight: '700', color: Colors.text },
-  editBtn: {
+  moveBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -636,7 +783,9 @@ const styles = StyleSheet.create({
     borderColor: `${Colors.lightPurple}66`,
     backgroundColor: Colors.tint,
   },
-  editText: { color: Colors.purple, fontWeight: '600', fontSize: 13 },
+  moveBtnText: { color: Colors.purple, fontWeight: '600', fontSize: 13 },
+  moveLine: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  moveText: { flex: 1 },
   track: { backgroundColor: Colors.track, overflow: 'hidden' },
 
   // Matches the label and spacing of AuthField, which the other boxes in the form use.

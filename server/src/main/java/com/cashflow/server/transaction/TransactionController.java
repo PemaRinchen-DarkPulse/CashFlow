@@ -127,7 +127,7 @@ class TransactionController implements ApplicationRunner {
 		}
 
 		Transaction saved = mongo.insert(new Transaction(null, userId, type, title, amountMinor, category, date,
-				budgetId, accountId, Instant.now().truncatedTo(ChronoUnit.MILLIS)));
+				budgetId, accountId, Instant.now().truncatedTo(ChronoUnit.MILLIS), true));
 		return Map.of("transaction", PublicTransaction.of(saved));
 	}
 

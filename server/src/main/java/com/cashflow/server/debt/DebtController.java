@@ -8,6 +8,7 @@ import java.util.Map;
 
 import com.cashflow.server.Amounts;
 import com.cashflow.server.ApiException;
+import com.cashflow.server.account.BankAccount;
 import com.cashflow.server.user.UserRepository;
 import org.slf4j.LoggerFactory;
 
@@ -48,9 +49,11 @@ class DebtController implements ApplicationRunner {
 	 * On create the direction, name and total are needed, and nothing is repaid yet.
 	 * On update a left out field stays as it was, and an empty {@code note} clears it.
 	 * {@code paid} is the new running total rather than an amount to add, so a request
-	 * that arrives twice counts once.
+	 * that arrives twice counts once. {@code accountId} names the bank account a repayment
+	 * came out of or went into.
 	 */
-	record DebtRequest(String direction, String name, BigDecimal total, BigDecimal paid, String note) {
+	record DebtRequest(String direction, String name, BigDecimal total, BigDecimal paid, String note,
+			String accountId) {
 	}
 
 	/** What the app sees. Amounts are in Nu., with two decimals. */
@@ -108,7 +111,7 @@ class DebtController implements ApplicationRunner {
 		}
 
 		Debt saved = mongo.insert(new Debt(null, userId, direction, name, totalMinor, 0, note,
-				Instant.now().truncatedTo(ChronoUnit.MILLIS)));
+				Instant.now().truncatedTo(ChronoUnit.MILLIS), null));
 		return Map.of("debt", PublicDebt.of(saved));
 	}
 
@@ -137,9 +140,32 @@ class DebtController implements ApplicationRunner {
 			throw invalid("nothing_to_change", "Send a direction, name, total, paid or note to change");
 		}
 
+		String accountId = body.accountId() == null ? "" : body.accountId().trim();
+		Debt before = null;
+		long paidMinor = 0;
+		if (body.paid() != null && !accountId.isEmpty()) {
+			if (!mongo.exists(new Query(account(accountId, jwt)), BankAccount.class)) {
+				throw invalid("account_not_found", "That account no longer exists");
+			}
+			before = mongo.findOne(new Query(owned(id, jwt)), Debt.class);
+			if (before == null) {
+				throw notFound();
+			}
+			// Amounts.change has already refused anything that is not a whole number of minor units.
+			paidMinor = body.paid().movePointRight(2).longValueExact();
+			long repaid = paidMinor - before.paidMinor();
+			String direction = body.direction() != null ? body.direction() : before.direction();
+			changes.inc("accountMoves." + accountId, "owe".equals(direction) ? -repaid : repaid);
+			// Only if nobody else has recorded a payment since it was read, so none is counted twice.
+			match.and("paidMinor").is(before.paidMinor());
+		}
+
 		Debt updated = mongo.findAndModify(new Query(match), changes, FindAndModifyOptions.options().returnNew(true),
 				Debt.class);
 		if (updated == null) {
+			if (before != null && paidMinor <= before.totalMinor() && mongo.exists(new Query(owned(id, jwt)), Debt.class)) {
+				throw new ApiException(HttpStatus.CONFLICT, "debt_changed", "That record just changed. Try again");
+			}
 			// Either there is no such record, or the amounts would not have agreed.
 			throw mongo.exists(new Query(owned(id, jwt)), Debt.class) ? Amounts.exceeded() : notFound();
 		}
@@ -149,13 +175,24 @@ class DebtController implements ApplicationRunner {
 	@DeleteMapping("/api/debts/{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	void delete(@PathVariable String id, @AuthenticationPrincipal Jwt jwt) {
-		if (mongo.remove(new Query(owned(id, jwt)), Debt.class).getDeletedCount() == 0) {
+		Debt removed = mongo.findAndRemove(new Query(owned(id, jwt)), Debt.class);
+		if (removed == null) {
 			throw notFound();
+		}
+		// The money still moved, so it goes into each account's own balance before it is forgotten.
+		if (removed.accountMoves() != null) {
+			removed.accountMoves()
+				.forEach((accountId, moved) -> mongo.updateFirst(new Query(account(accountId, jwt)),
+						new Update().inc("balanceMinor", moved), BankAccount.class));
 		}
 	}
 
 	private static Criteria owned(String id, Jwt jwt) {
 		return Criteria.where("_id").is(id).and("userId").is(jwt.getSubject());
+	}
+
+	private static Criteria account(String accountId, Jwt jwt) {
+		return Criteria.where("_id").is(accountId).and("userId").is(jwt.getSubject());
 	}
 
 	private static String checkedDirection(String direction) {

@@ -19,11 +19,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
+import com.cashflow.server.account.BankAccount;
 import com.cashflow.server.user.User;
 import com.cashflow.server.user.UserRepository;
-import com.mongodb.client.result.DeleteResult;
+import com.mongodb.client.result.UpdateResult;
 import org.bson.Document;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -63,7 +65,7 @@ class DebtTests {
 			null);
 
 	private final Debt debt = new Debt("d1", "7", "owe", "Dorji", 150000L, 50000L, "Lunch",
-			Instant.parse("2026-02-01T00:00:00Z"));
+			Instant.parse("2026-02-01T00:00:00Z"), null);
 
 	@BeforeEach
 	void givenUser() {
@@ -73,7 +75,7 @@ class DebtTests {
 		doAnswer(call -> {
 			Debt d = call.getArgument(0);
 			return new Debt("d1", d.userId(), d.direction(), d.name(), d.totalMinor(), d.paidMinor(), d.note(),
-					d.createdAt());
+					d.createdAt(), d.accountMoves());
 		}).when(mongo).insert(any(Debt.class));
 	}
 
@@ -194,20 +196,85 @@ class DebtTests {
 			.andExpect(jsonPath("$.error").value("paid_exceeds_total"));
 	}
 
+	/** The stored debt has 500 of 1500 repaid. */
+	private void givenAccountPayment(Debt stored) {
+		doReturn(true).when(mongo).exists(any(Query.class), eq(BankAccount.class));
+		doReturn(stored).when(mongo).findOne(any(Query.class), eq(Debt.class));
+		givenUpdateAnswers(stored);
+	}
+
+	@Test
+	void payingFromAnAccountTakesOnlyWhatIsNewlyRepaid() throws Exception {
+		givenAccountPayment(debt);
+
+		change("{\"paid\":700,\"accountId\":\"a1\"}").andExpect(status().isOk());
+
+		Document[] sent = sentUpdate();
+		assertEquals(new Document("accountMoves.a1", -20000L), sent[1].get("$inc"));
+		assertEquals(50000L, sent[0].get("paidMinor"));
+	}
+
+	@Test
+	void beingRepaidPutsMoneyInAndSendingItAgainMovesNothing() throws Exception {
+		givenAccountPayment(new Debt("d1", "7", "owed", "Karma", 150000L, 50000L, null, Instant.EPOCH, null));
+
+		change("{\"paid\":500,\"accountId\":\"a1\"}").andExpect(status().isOk());
+
+		assertEquals(new Document("accountMoves.a1", 0L), sentUpdate()[1].get("$inc"));
+	}
+
+	@Test
+	void anotherUsersAccountIsRefused() throws Exception {
+		doReturn(false).when(mongo).exists(any(Query.class), eq(BankAccount.class));
+
+		change("{\"paid\":700,\"accountId\":\"theirs\"}").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.error").value("account_not_found"));
+		verify(mongo, never()).findAndModify(any(Query.class), any(UpdateDefinition.class),
+				any(FindAndModifyOptions.class), eq(Debt.class));
+	}
+
+	@Test
+	void aPaymentThatRacedAnotherIsNotAppliedTwice() throws Exception {
+		givenAccountPayment(debt);
+		givenUpdateAnswers(null);
+		doReturn(true).when(mongo).exists(any(Query.class), eq(Debt.class));
+
+		change("{\"paid\":700,\"accountId\":\"a1\"}").andExpect(status().isConflict())
+			.andExpect(jsonPath("$.error").value("debt_changed"));
+	}
+
 	@Test
 	void deleteIsScopedToTheUser() throws Exception {
-		doReturn(DeleteResult.acknowledged(1)).when(mongo).remove(any(Query.class), eq(Debt.class));
+		doReturn(debt).when(mongo).findAndRemove(any(Query.class), eq(Debt.class));
 
 		mvc.perform(delete("/api/debts/d1").with(signedIn())).andExpect(status().isNoContent());
 
 		ArgumentCaptor<Query> query = ArgumentCaptor.forClass(Query.class);
-		verify(mongo).remove(query.capture(), eq(Debt.class));
+		verify(mongo).findAndRemove(query.capture(), eq(Debt.class));
 		assertEquals("7", query.getValue().getQueryObject().get("userId"));
+		verify(mongo, never()).updateFirst(any(Query.class), any(UpdateDefinition.class), eq(BankAccount.class));
+	}
+
+	@Test
+	void deletingADebtKeepsItsPaymentsInTheAccount() throws Exception {
+		doReturn(new Debt("d1", "7", "owe", "Dorji", 150000L, 50000L, null, Instant.EPOCH, Map.of("a1", -50000L)))
+			.when(mongo)
+			.findAndRemove(any(Query.class), eq(Debt.class));
+		doReturn(UpdateResult.acknowledged(1, 1L, null)).when(mongo)
+			.updateFirst(any(Query.class), any(UpdateDefinition.class), eq(BankAccount.class));
+
+		mvc.perform(delete("/api/debts/d1").with(signedIn())).andExpect(status().isNoContent());
+
+		ArgumentCaptor<Query> query = ArgumentCaptor.forClass(Query.class);
+		ArgumentCaptor<UpdateDefinition> update = ArgumentCaptor.forClass(UpdateDefinition.class);
+		verify(mongo).updateFirst(query.capture(), update.capture(), eq(BankAccount.class));
+		assertEquals("7", query.getValue().getQueryObject().get("userId"));
+		assertEquals(new Document("balanceMinor", -50000L), update.getValue().getUpdateObject().get("$inc"));
 	}
 
 	@Test
 	void anotherUsersOrMissingDebtCannotBeDeleted() throws Exception {
-		doReturn(DeleteResult.acknowledged(0)).when(mongo).remove(any(Query.class), eq(Debt.class));
+		doReturn(null).when(mongo).findAndRemove(any(Query.class), eq(Debt.class));
 
 		mvc.perform(delete("/api/debts/d1").with(signedIn()))
 			.andExpect(status().isNotFound())

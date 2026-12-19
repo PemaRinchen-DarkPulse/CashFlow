@@ -3,10 +3,15 @@ package com.cashflow.server.account;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import com.cashflow.server.ApiException;
+import com.cashflow.server.debt.Debt;
+import com.cashflow.server.move.Move;
+import com.cashflow.server.transaction.Transaction;
+import com.cashflow.server.transfer.Transfer;
 import com.cashflow.server.user.UserRepository;
 import org.slf4j.LoggerFactory;
 
@@ -48,9 +53,9 @@ class AccountController implements ApplicationRunner {
 
 	/** What the app sees. The balance is in Nu., with two decimals. */
 	record PublicAccount(String id, String name, String purpose, BigDecimal balance, Instant createdAt) {
-		static PublicAccount of(BankAccount account) {
+		static PublicAccount of(BankAccount account, long movedMinor) {
 			return new PublicAccount(account.id(), account.name(), account.purpose(),
-					BigDecimal.valueOf(account.balanceMinor(), 2), account.createdAt());
+					BigDecimal.valueOf(account.balanceMinor() + movedMinor, 2), account.createdAt());
 		}
 	}
 
@@ -80,7 +85,41 @@ class AccountController implements ApplicationRunner {
 	@GetMapping("/api/accounts")
 	Map<String, List<PublicAccount>> list(@AuthenticationPrincipal Jwt jwt) {
 		Query mine = new Query(Criteria.where("userId").is(jwt.getSubject())).with(Sort.by("createdAt", "_id"));
-		return Map.of("accounts", mongo.find(mine, BankAccount.class).stream().map(PublicAccount::of).toList());
+		Map<String, Long> moved = movedMinor(jwt.getSubject());
+		return Map.of("accounts",
+				mongo.find(mine, BankAccount.class)
+					.stream()
+					.map(account -> PublicAccount.of(account, moved.getOrDefault(account.id(), 0L)))
+					.toList());
+	}
+
+	/**
+	 * What has gone into (or, below zero, out of) each account, by account id. Worked out
+	 * from the records on every read rather than stored, so editing or deleting one needs
+	 * no correction and the balance cannot drift from them.
+	 */
+	private Map<String, Long> movedMinor(String userId) {
+		Map<String, Long> moved = new HashMap<>();
+		Query counted = new Query(Criteria.where("userId").is(userId).and("counted").is(true).and("accountId").ne(null));
+		for (Transaction t : mongo.find(counted, Transaction.class)) {
+			moved.merge(t.accountId(), "income".equals(t.type()) ? t.amountMinor() : -t.amountMinor(), Long::sum);
+		}
+		Query repaid = new Query(Criteria.where("userId").is(userId).and("accountMoves").ne(null));
+		for (Debt debt : mongo.find(repaid, Debt.class)) {
+			debt.accountMoves().forEach((accountId, amount) -> moved.merge(accountId, amount, Long::sum));
+		}
+		// Leftover budget money that was also taken to another bank.
+		Query transferred = new Query(Criteria.where("userId").is(userId).and("fromAccountId").ne(null));
+		for (Move move : mongo.find(transferred, Move.class)) {
+			moved.merge(move.fromAccountId(), -move.amountMinor(), Long::sum);
+			moved.merge(move.toAccountId(), move.amountMinor(), Long::sum);
+		}
+		Query mine = new Query(Criteria.where("userId").is(userId));
+		for (Transfer transfer : mongo.find(mine, Transfer.class)) {
+			moved.merge(transfer.fromAccountId(), -transfer.amountMinor(), Long::sum);
+			moved.merge(transfer.toAccountId(), transfer.amountMinor(), Long::sum);
+		}
+		return moved;
 	}
 
 	@PostMapping("/api/accounts")
@@ -108,7 +147,7 @@ class AccountController implements ApplicationRunner {
 
 		BankAccount saved = mongo.insert(new BankAccount(null, userId, name, purpose, balanceMinor,
 				Instant.now().truncatedTo(ChronoUnit.MILLIS)));
-		return Map.of("account", PublicAccount.of(saved));
+		return Map.of("account", PublicAccount.of(saved, 0));
 	}
 
 	@DeleteMapping("/api/accounts/{id}")
