@@ -84,8 +84,9 @@ class SecurityConfig {
 
 	@Bean
 	PasswordEncoder passwordEncoder() {
-		// Verifies the $2a$12$ hashes already stored.
-		return new BCryptPasswordEncoder(12);
+		// Cost 10 keeps a login fast on a small host. Hashes stored at cost 12 still verify, because the
+		// cost is part of each hash; AuthController.login re-hashes them at this cost after a good login.
+		return new BCryptPasswordEncoder(10);
 	}
 
 	@Bean

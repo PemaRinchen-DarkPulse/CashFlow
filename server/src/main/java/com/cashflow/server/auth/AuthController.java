@@ -251,7 +251,17 @@ class AuthController {
 			throw new ApiException(HttpStatus.UNAUTHORIZED, "bad_credentials", "Wrong email or PIN");
 		}
 		limiter.clear("login-account", email);
+		if (!user.hasDefaultPin() && isSlowHash(stored)) {
+			// Moves a PIN hashed at the old, slower cost to the current one. Only pinHash is written.
+			mongo.updateFirst(new Query(Criteria.where("_id").is(user.id())),
+				new Update().set("pinHash", passwords.encode(pin)), NewUser.class);
+		}
 		return session(user);
+	}
+
+	/** True for a bcrypt hash made at a higher cost than the one used now (10). */
+	private static boolean isSlowHash(String hash) {
+		return hash != null && hash.matches("^\\$2[aby]\\$(1[1-9]|[23]\\d)\\$.*");
 	}
 
 	/** Reloads the account, so a deleted user's token stops working at once. */
