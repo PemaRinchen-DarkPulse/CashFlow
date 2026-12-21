@@ -1,0 +1,42 @@
+name: EAS Update
+
+# Publishes the JS part of the mobile app to phones running the "preview" build,
+# whenever something under mobile/ is pushed to main.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "mobile/**"
+  workflow_dispatch:
+
+concurrency:
+  group: eas-update
+  cancel-in-progress: true
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - run: npm ci
+
+      - name: Publish update
+        env:
+          EXPO_PUBLIC_API_URL: https://cashflow-fnbn.onrender.com
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: eas update --branch preview --environment preview --non-interactive --message "$COMMIT_MESSAGE"

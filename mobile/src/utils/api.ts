@@ -20,8 +20,9 @@ export type Session = { user: User; token: string; expiresAt: string };
 const host = Constants.expoConfig?.hostUri?.split(':')[0] ?? 'localhost';
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? `http://${host}:8080`;
 
-// Longer than the server waits on the email provider, so its answer is not cut off.
-const TIMEOUT_MS = 25_000;
+// Longer than the server waits on the email provider, and long enough for a sleeping Render instance
+// (free tier) to wake up, so the first request after idle is slow instead of failing.
+const TIMEOUT_MS = 70_000;
 
 // POSTs when there is a body, otherwise GETs, unless a method is given. Never throws.
 export async function api<T>(
