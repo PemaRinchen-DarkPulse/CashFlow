@@ -6,6 +6,10 @@ import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import com.cashflow.server.ApiException;
 import com.cashflow.server.debt.Debt;
@@ -85,12 +89,18 @@ class AccountController implements ApplicationRunner {
 	@GetMapping("/api/accounts")
 	Map<String, List<PublicAccount>> list(@AuthenticationPrincipal Jwt jwt) {
 		Query mine = new Query(Criteria.where("userId").is(jwt.getSubject())).with(Sort.by("createdAt", "_id"));
-		Map<String, Long> moved = movedMinor(jwt.getSubject());
-		return Map.of("accounts",
-				mongo.find(mine, BankAccount.class)
-					.stream()
-					.map(account -> PublicAccount.of(account, moved.getOrDefault(account.id(), 0L)))
-					.toList());
+		try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+			// The accounts and the four sets of records that move their money do not depend on each
+			// other, so they are fetched together: one database round trip of waiting instead of five.
+			CompletableFuture<List<BankAccount>> accounts = CompletableFuture
+				.supplyAsync(() -> mongo.find(mine, BankAccount.class), pool);
+			Map<String, Long> moved = movedMinor(jwt.getSubject(), pool);
+			return Map.of("accounts",
+					accounts.join()
+						.stream()
+						.map(account -> PublicAccount.of(account, moved.getOrDefault(account.id(), 0L)))
+						.toList());
+		}
 	}
 
 	/**
@@ -98,24 +108,33 @@ class AccountController implements ApplicationRunner {
 	 * from the records on every read rather than stored, so editing or deleting one needs
 	 * no correction and the balance cannot drift from them.
 	 */
-	private Map<String, Long> movedMinor(String userId) {
-		Map<String, Long> moved = new HashMap<>();
+	private Map<String, Long> movedMinor(String userId, Executor pool) {
 		Query counted = new Query(Criteria.where("userId").is(userId).and("counted").is(true).and("accountId").ne(null));
-		for (Transaction t : mongo.find(counted, Transaction.class)) {
-			moved.merge(t.accountId(), "income".equals(t.type()) ? t.amountMinor() : -t.amountMinor(), Long::sum);
-		}
 		Query repaid = new Query(Criteria.where("userId").is(userId).and("accountMoves").ne(null));
-		for (Debt debt : mongo.find(repaid, Debt.class)) {
-			debt.accountMoves().forEach((accountId, amount) -> moved.merge(accountId, amount, Long::sum));
-		}
 		// Leftover budget money that was also taken to another bank.
 		Query transferred = new Query(Criteria.where("userId").is(userId).and("fromAccountId").ne(null));
-		for (Move move : mongo.find(transferred, Move.class)) {
+		Query mine = new Query(Criteria.where("userId").is(userId));
+		// The four reads are independent, so they run together; the sums below are the same as before.
+		CompletableFuture<List<Transaction>> transactions = CompletableFuture
+			.supplyAsync(() -> mongo.find(counted, Transaction.class), pool);
+		CompletableFuture<List<Debt>> debts = CompletableFuture.supplyAsync(() -> mongo.find(repaid, Debt.class), pool);
+		CompletableFuture<List<Move>> moves = CompletableFuture
+			.supplyAsync(() -> mongo.find(transferred, Move.class), pool);
+		CompletableFuture<List<Transfer>> transfers = CompletableFuture
+			.supplyAsync(() -> mongo.find(mine, Transfer.class), pool);
+
+		Map<String, Long> moved = new HashMap<>();
+		for (Transaction t : transactions.join()) {
+			moved.merge(t.accountId(), "income".equals(t.type()) ? t.amountMinor() : -t.amountMinor(), Long::sum);
+		}
+		for (Debt debt : debts.join()) {
+			debt.accountMoves().forEach((accountId, amount) -> moved.merge(accountId, amount, Long::sum));
+		}
+		for (Move move : moves.join()) {
 			moved.merge(move.fromAccountId(), -move.amountMinor(), Long::sum);
 			moved.merge(move.toAccountId(), move.amountMinor(), Long::sum);
 		}
-		Query mine = new Query(Criteria.where("userId").is(userId));
-		for (Transfer transfer : mongo.find(mine, Transfer.class)) {
+		for (Transfer transfer : transfers.join()) {
 			moved.merge(transfer.fromAccountId(), -transfer.amountMinor(), Long::sum);
 			moved.merge(transfer.toAccountId(), transfer.amountMinor(), Long::sum);
 		}

@@ -1,7 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
-import type { Session, User } from '@/utils/api';
+import { clearApiCache, type Session, type User } from '@/utils/api';
 
 // The session token kept for "Remember Me": the keychain on phones, localStorage on web.
 const KEY = 'cashflow.token';
@@ -59,6 +59,7 @@ export async function restorableToken() {
 // Also ends the session held in memory.
 export async function forgetToken() {
   current = null;
+  clearApiCache();
   if (web) localStorage.removeItem(KEY);
   else await SecureStore.deleteItemAsync(KEY);
 }
