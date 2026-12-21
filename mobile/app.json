@@ -8,6 +8,7 @@
     "scheme": "cashflow",
     "userInterfaceStyle": "light",
     "android": {
+      "package": "com.cashflow.app",
       "adaptiveIcon": {
         "backgroundColor": "#05090B",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -34,6 +35,24 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "7241a9f3-7e33-4241-8083-978e38f250df"
+      }
+    },
+    "owner": "pemarinchen12",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/7241a9f3-7e33-4241-8083-978e38f250df"
+    },
+    "ios": {}
   }
 }
