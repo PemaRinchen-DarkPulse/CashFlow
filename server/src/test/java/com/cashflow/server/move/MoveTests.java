@@ -49,7 +49,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /** The database is mocked: tests never touch real data. */
 @SpringBootTest(properties = { "spring.mongodb.uri=mongodb://localhost:1/test",
-		"JWT_SECRET=test-secret-that-is-at-least-32-bytes-long" })
+		"JWT_SECRET=test-secret-that-is-at-least-32-bytes-long", "cashflow.cache.ttl-seconds=0" })
 @AutoConfigureMockMvc
 class MoveTests {
 

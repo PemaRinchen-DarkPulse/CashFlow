@@ -37,7 +37,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 /** Changing the PIN from inside the app: signed in, with the current PIN, and no emailed code. */
 @SpringBootTest(properties = { "spring.mongodb.uri=mongodb://localhost:1/test",
-		"JWT_SECRET=test-secret-that-is-at-least-32-bytes-long" })
+		"JWT_SECRET=test-secret-that-is-at-least-32-bytes-long", "cashflow.cache.ttl-seconds=0" })
 @AutoConfigureMockMvc
 class ChangePinTests {
 

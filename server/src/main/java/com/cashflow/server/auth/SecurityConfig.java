@@ -7,6 +7,8 @@ import java.util.List;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 
+import com.cashflow.server.cache.CacheFilter;
+import com.cashflow.server.cache.ResponseCache;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
@@ -25,6 +27,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
@@ -36,10 +39,13 @@ class SecurityConfig {
 
 	/** Everything is private unless listed here. */
 	@Bean
-	SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+	SecurityFilterChain securityFilterChain(HttpSecurity http, ResponseCache cache) throws Exception {
 		AuthenticationEntryPoint unauthorized = SecurityConfig::unauthorized;
 
 		return http
+			// Right behind the token check, so it knows who is asking. Built here, not as a bean, so Spring
+			// does not also register it a second time outside the security chain.
+			.addFilterAfter(new CacheFilter(cache), BearerTokenAuthenticationFilter.class)
 			// Bearer tokens, no cookies, so there is nothing for CSRF to ride on.
 			.csrf(csrf -> csrf.disable())
 			.cors(Customizer.withDefaults())

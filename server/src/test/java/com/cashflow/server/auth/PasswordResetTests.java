@@ -40,7 +40,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 /** Database and mailer are mocked: nothing is stored and no email leaves. */
 @SpringBootTest(properties = { "spring.mongodb.uri=mongodb://localhost:1/test",
-		"JWT_SECRET=test-secret-that-is-at-least-32-bytes-long" })
+		"JWT_SECRET=test-secret-that-is-at-least-32-bytes-long", "cashflow.cache.ttl-seconds=0" })
 @AutoConfigureMockMvc
 class PasswordResetTests {
 
