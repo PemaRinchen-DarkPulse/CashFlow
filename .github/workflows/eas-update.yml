@@ -37,6 +37,6 @@ jobs:
 
       - name: Publish update
         env:
-          EXPO_PUBLIC_API_URL: https://cashflow-fnbn.onrender.com
+          EXPO_PUBLIC_API_URL: https://cashflow-1-9jay.onrender.com
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: eas update --branch preview --environment preview --non-interactive --message "$COMMIT_MESSAGE"
