@@ -37,6 +37,6 @@ jobs:
 
       - name: Publish update
         env:
-          EXPO_PUBLIC_API_URL: https://cashflow-1-9jay.onrender.com
+          EXPO_PUBLIC_API_URL: https://cash-flow-three-bay.vercel.app
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: eas update --branch preview --environment preview --non-interactive --message "$COMMIT_MESSAGE"
