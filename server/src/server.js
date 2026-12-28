@@ -62,7 +62,8 @@ function createServer(env, overrides = {}) {
     mailer: overrides.mailer ?? createMailer(env),
     photos: overrides.photos ?? createPhotoStorage(env),
     cache: createCache(
-      Number(env.CASHFLOW_CACHE_TTL_SECONDS ?? 300),
+      // Off on Vercel: several copies run there, and a write through one would not clear another's cache.
+      env.VERCEL ? 0 : Number(env.CASHFLOW_CACHE_TTL_SECONDS ?? 300),
       Number(env.CASHFLOW_CACHE_MAX_MEGABYTES ?? 24),
     ),
   });

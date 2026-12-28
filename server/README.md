@@ -1,7 +1,7 @@
 # CashFlow API (Express)
 
-A port of the Spring Boot server in `../server`: same routes, error codes, MongoDB collections and
-tokens, so the mobile app works with either one.
+The server behind the CashFlow app. On Vercel or Render, set the root directory to `server` and add the
+settings from `.env.example` as environment variables.
 
 ```bash
 npm install
@@ -9,5 +9,5 @@ npm run dev     # restarts on changes; npm start for a plain run
 npm test        # uses a throwaway MongoDB, never your database
 ```
 
-Settings come from the environment, then `.env` here, then `../server/.env`. See `.env.example`.
+Settings come from the environment, then `.env` here. See `.env.example`.
 The first `npm test` downloads a MongoDB binary.
