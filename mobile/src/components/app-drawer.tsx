@@ -15,13 +15,15 @@ const FUNDS: Item[] = [
   { href: '/family-support', label: 'Family support', icon: 'people', color: Colors.pink },
 ];
 
+const LISTS: Item[] = [{ href: '/shopping-list', label: 'Shopping list', icon: 'cart', color: Colors.green }];
+
 const PAGES: Item[] = [
   { href: '/budget', label: 'Budget', icon: 'pie-chart', color: Colors.orange },
   { href: '/transaction', label: 'Transactions', icon: 'swap-horizontal', color: Colors.pink },
   { href: '/goals', label: 'Ledger', icon: 'wallet', color: Colors.lightPurple },
 ];
 
-/** The menu behind the hamburger: the funds, and a way to the main pages. */
+/** The menu behind the hamburger: the shopping list, the funds, and a way to the main pages. */
 export function AppDrawer({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const go = (href: Href) => {
     onClose();
@@ -31,6 +33,7 @@ export function AppDrawer({ visible, onClose }: { visible: boolean; onClose: () 
   return (
     <SideDrawer visible={visible} onClose={onClose}>
       <View style={styles.body}>
+        <Section title="Lists" items={LISTS} onPress={go} />
         <Section title="Funds" items={FUNDS} onPress={go} />
         <Section title="Go to" items={PAGES} onPress={go} />
       </View>

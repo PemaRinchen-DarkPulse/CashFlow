@@ -139,12 +139,23 @@ module.exports = ({ db }) => {
       // Either there is no such record, or an income would have been left without a category.
       throw (await exists(db, 'transactions', owned(req.params.id, userId))) ? noIncomeCategory() : notFound();
     }
+    // A shopping item paid with this shows the same amount.
+    if (body.amount !== null) {
+      await col(db, 'shopping').updateMany(
+        { userId, transactionId: req.params.id }, { $set: { priceMinor: updated.amountMinor } },
+      );
+    }
     res.json({ transaction: present(updated) });
   });
 
   router.delete('/api/transactions/:id', async (req, res) => {
     await removeMine(db, 'transactions', req.params.id, req.userId, 'transaction_not_found',
       'That transaction no longer exists');
+    // A shopping item paid with this is to be bought again.
+    await col(db, 'shopping').updateMany(
+      { userId: req.userId, transactionId: req.params.id },
+      { $set: { done: false, cleared: false }, $unset: { boughtAt: 1, priceMinor: 1, transactionId: 1 } },
+    );
     res.status(204).end();
   });
 

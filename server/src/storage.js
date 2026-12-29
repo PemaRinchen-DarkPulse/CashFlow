@@ -1,6 +1,4 @@
 const crypto = require('crypto');
-const { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } = require('@aws-sdk/client-s3');
-const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const { ApiError, invalid } = require('./errors');
 const { long } = require('./db');
 
@@ -32,8 +30,14 @@ function createPhotoStorage(env) {
   const secretAccessKey = (env.FILEBASE_SECRET_KEY ?? '').trim();
   const bucket = (env.FILEBASE_BUCKET ?? '').trim();
   const endpoint = (env.FILEBASE_ENDPOINT ?? '').trim().replace(/\/+$/, '') || 'https://s3.filebase.com';
-  const s3 = accessKeyId && secretAccessKey && bucket
-    ? new S3Client({
+  const configured = Boolean(accessKeyId && secretAccessKey && bucket);
+  // The AWS library is slow to load, so a cold server only loads it once a picture is involved.
+  let loaded;
+  function load() {
+    if (loaded) return loaded;
+    const sdk = require('@aws-sdk/client-s3');
+    const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
+    const s3 = new sdk.S3Client({
       endpoint,
       region: (env.FILEBASE_REGION ?? '').trim() || 'us-east-1',
       credentials: { accessKeyId, secretAccessKey },
@@ -42,13 +46,21 @@ function createPhotoStorage(env) {
       // The SDK's extra checksums are an AWS feature that other S3 services may reject.
       requestChecksumCalculation: 'WHEN_REQUIRED',
       responseChecksumValidation: 'WHEN_REQUIRED',
-    })
-    : null;
+    });
+    loaded = { ...sdk, getSignedUrl, s3 };
+    return loaded;
+  }
 
   return {
+    /** Loads the library ahead of the first picture. */
+    warm() {
+      if (configured) load();
+    },
+
     /** `kind` is "avatar", "cover" or "goal". Each upload gets a new key, so phones never show a stale copy. */
     async upload(userId, kind, jpeg) {
-      if (!s3) throw new ApiError(503, 'storage_unconfigured', 'Photo storage is not set up on the server');
+      if (!configured) throw new ApiError(503, 'storage_unconfigured', 'Photo storage is not set up on the server');
+      const { s3, PutObjectCommand } = load();
       const key = `profile/${userId}/${kind}/${crypto.randomUUID()}.jpg`;
       try {
         await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: jpeg, ContentType: 'image/jpeg' }));
@@ -68,14 +80,16 @@ function createPhotoStorage(env) {
 
     /** A link the app can load, or null when there is no picture. Signing needs no network call. */
     async signedUrl(image) {
-      if (!s3 || !image?.key) return null;
+      if (!configured || !image?.key) return null;
+      const { s3, GetObjectCommand, getSignedUrl } = load();
       return getSignedUrl(s3, new GetObjectCommand({ Bucket: bucket, Key: image.key }), { expiresIn: LINK_SECONDS });
     },
 
     /** Never throws: a picture left behind must not fail the request that replaced it. */
     async delete(image) {
-      if (!s3 || !image?.key) return;
+      if (!configured || !image?.key) return;
       try {
+        const { s3, DeleteObjectCommand } = load();
         await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: image.key }));
       } catch (error) {
         console.warn(`Filebase delete failed for ${image.key}: ${error.message}`);

@@ -93,6 +93,12 @@ export default function ChangePinScreen() {
         ]}
       >
         <View style={styles.header}>
+          <View style={styles.heading}>
+            <Text style={styles.title} accessibilityRole="header">
+              Change PIN
+            </Text>
+            <Text style={styles.subtitle}>You will stay signed in on this device</Text>
+          </View>
           <Pressable
             style={({ pressed }) => [styles.back, pressed && styles.pressed]}
             onPress={goBack}
@@ -100,14 +106,8 @@ export default function ChangePinScreen() {
             accessibilityRole="button"
             accessibilityLabel="Go back"
           >
-            <Ionicons name="chevron-back" size={24} color={Colors.text} />
+            <Ionicons name="arrow-back" size={24} color={Colors.text} />
           </Pressable>
-          <View style={styles.flex}>
-            <Text style={styles.title} accessibilityRole="header">
-              Change PIN
-            </Text>
-            <Text style={styles.subtitle}>You will stay signed in on this device</Text>
-          </View>
         </View>
 
         {/* Whatever space is left between the header and the button is shared above and below. */}
@@ -202,6 +202,7 @@ const styles = StyleSheet.create({
     gap: 12,
     marginTop: 12,
   },
+  heading: { flex: 1 },
   back: {
     width: 40,
     height: 40,

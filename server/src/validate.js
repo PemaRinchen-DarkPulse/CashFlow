@@ -16,6 +16,9 @@ function readBody(req, shape) {
     const value = body[name];
     if (value === undefined || value === null) {
       fields[name] = null;
+    } else if (type === 'boolean') {
+      if (typeof value !== 'boolean') throw badBody();
+      fields[name] = value;
     } else if (type === 'string') {
       if (typeof value === 'object') throw badBody();
       fields[name] = String(value);

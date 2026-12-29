@@ -1,6 +1,6 @@
 name: Keep server warm
 
-# A request every 10 minutes checks the server is up and keeps an instance warm.
+# A request every 10 minutes checks the server and its database are up and keeps an instance warm.
 on:
   schedule:
     - cron: "*/10 * * * *"
@@ -14,4 +14,4 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Ping the server
-        run: curl -fsS --max-time 90 --retry 6 --retry-delay 15 --retry-max-time 200 -o /dev/null -w "HTTP %{http_code} in %{time_total}s\n" https://cash-flow-three-bay.vercel.app/
+        run: curl -fsS --max-time 90 --retry 6 --retry-delay 15 --retry-max-time 200 -o /dev/null -w "HTTP %{http_code} in %{time_total}s\n" https://cash-flow-three-bay.vercel.app/warm

@@ -214,6 +214,19 @@ A monthly spending cap on one expense category. Limits: one row per spending cat
 - Re-POSTing a stored `id` returns the stored record, so the write is safe to retry.
 - **Does not store spent and does not touch account balances.** Spent is derived on the phone from this month's expenses; writing it here as well would be a second ledger the two could disagree on.
 
+## Shopping list — `server/src/routes/shopping.js`
+
+An item is `{ id, name, quantity, done, price, boughtAt, cleared, createdAt }`. Cleared items are still returned, for the spending totals. Used by `mobile/src/app/shopping-list.tsx`.
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| `GET` | `/api/shopping` | — | `{ items }` oldest first |
+| `POST` | `/api/shopping` | `name` (up to 60; 200 items at most), `quantity?` (text, up to 20) | `201 { item }` |
+| `POST` | `/api/shopping/:id/payment` | `price`, `accountId`, `budgetId`, `date` (all required) | `201 { item }`, also records an expense |
+| `DELETE` | `/api/shopping/:id/payment` | — | `204`, removes that expense and unticks |
+| `DELETE` | `/api/shopping/done` | — | `204`, marks ticked items cleared |
+| `DELETE` | `/api/shopping/:id` | — | `204` |
+
 ## Preferences — `src/routes/preferences.js`
 
 A singleton on the `User` document, not a collection. There is always exactly one set per account.

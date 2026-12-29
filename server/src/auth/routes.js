@@ -7,12 +7,15 @@ const { createRateLimiter } = require('./rateLimiter');
 const { createEmailCodes, LIFETIME_SECONDS } = require('./emailCodes');
 const { publicUser } = require('./present');
 
-/** What an account has until the person sets a PIN of their own. */
-const DEFAULT_PIN = '000000';
 /** Wrong tries one account takes in a window before it refuses more, whoever sends them. */
 const MAX_PIN_TRIES = 5;
 /** Cost 10 keeps a login fast on a small host. Hashes stored at a higher cost still verify. */
 const COST = 10;
+// Both written out at that cost, so a cold server does not spend time hashing before its first answer.
+/** Checked when no account matches, so a miss takes as long as a wrong PIN. */
+const MISS_HASH = '$2b$10$/l8FPZqRmJzt1tNFD6Td6uffwyrITFcgdmeziPZvlg7nWTXYKcxpi';
+/** Stands in for the stored hash of an account that has not set a PIN yet: that of "000000". */
+const DEFAULT_PIN_HASH = '$2b$10$1KdaZr1lLYJk3fVfI.9tgO41/uA/yqpPLoruqmcZ9kS88T0hK6x6y';
 
 function requireName(value) {
   const name = (value ?? '').trim();
@@ -51,11 +54,7 @@ module.exports = ({ db, mailer, photos, tokens }) => {
   const users = col(db, 'users');
   const limiter = createRateLimiter();
   const codes = createEmailCodes(db, mailer);
-  // Checked when no account matches, so a miss takes as long as a wrong PIN.
-  const missHash = bcrypt.hashSync('no-such-account', COST);
-  // Stands in for the stored hash of an account that has not set a PIN yet.
-  const defaultHash = bcrypt.hashSync(DEFAULT_PIN, COST);
-  const storedHash = (user) => user.pinHash ?? defaultHash;
+  const storedHash = (user) => user.pinHash ?? DEFAULT_PIN_HASH;
   const caller = (req) => req.socket.remoteAddress;
 
   const byEmail = (email) => users.findOne({ email });
@@ -192,7 +191,7 @@ module.exports = ({ db, mailer, photos, tokens }) => {
     limiter.check('login-account', email, MAX_PIN_TRIES);
 
     const user = await byEmail(email);
-    const stored = user ? storedHash(user) : missHash;
+    const stored = user ? storedHash(user) : MISS_HASH;
     const matches = await bcrypt.compare(pin, stored);
     if (!user || !matches) throw new ApiError(401, 'bad_credentials', 'Wrong email or PIN');
     limiter.clear('login-account', email);

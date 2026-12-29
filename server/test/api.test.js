@@ -106,6 +106,12 @@ describe('sessions', () => {
     await refused(call('GET', '/api/auth/me', { token: pass }), 401, 'invalid_session');
   });
 
+  test('warming up needs no token', async () => {
+    const warm = await call('GET', '/warm');
+    assert.equal(warm.status, 200);
+    assert.deepEqual(warm.body, { ok: true });
+  });
+
   test('sign up with an emailed code', async () => {
     const start = await call('POST', '/api/auth/register/start', {
       body: { name: ' Pat ', email: ' New@Example.com ' },
@@ -284,6 +290,66 @@ describe('money', () => {
     assert.equal((await send('GET', '/api/goals')).body.goals[0].paid, 300);
     await send('DELETE', `/api/moves/${moved.body.move.id}`);
     assert.equal((await send('GET', '/api/goals')).body.goals[0].paid, 0);
+  });
+});
+
+describe('shopping list', () => {
+  test('items are added, ticked, cleared, and private', async () => {
+    const mine = await makeUser('shopper@example.com');
+    const other = await makeUser('nosy@example.com');
+    const as = (user, method, path, body) => call(method, path, { token: user.token, body });
+    const names = async (user) => (await as(user, 'GET', '/api/shopping')).body.items.filter((i) => !i.cleared).map((i) => i.name);
+
+    const rice = (await as(mine, 'POST', '/api/shopping', { name: ' Rice ' })).body.item;
+    assert.deepEqual([rice.name, rice.done], ['Rice', false]);
+    const soap = (await as(mine, 'POST', '/api/shopping', { name: 'Soap', quantity: ' 2 packets ' })).body.item;
+    assert.deepEqual([rice.quantity, soap.quantity], [null, '2 packets']);
+    await refused(as(mine, 'POST', '/api/shopping', { name: 'Oil', quantity: 'x'.repeat(21) }), 400, 'invalid_quantity');
+    await refused(as(mine, 'POST', '/api/shopping', { name: '  ' }), 400, 'invalid_name');
+
+    const bank = (await as(mine, 'POST', '/api/accounts', { name: 'BOB', purpose: 'Daily', balance: 500 })).body.account;
+    const food = (await as(mine, 'POST', '/api/budgets', {
+      name: 'Food', limit: 300, icon: 'cart', color: '#112233',
+    })).body.budget;
+    await refused(as(other, 'DELETE', `/api/shopping/${rice.id}`), 404, 'item_not_found');
+    assert.deepEqual(await names(other), []);
+    const paid = { price: 45.5, accountId: bank.id, budgetId: food.id, date: '2026-12-29' };
+    const pay = (user, body) => as(user, 'POST', `/api/shopping/${rice.id}/payment`, body);
+    const balance = async () => (await as(mine, 'GET', '/api/accounts')).body.accounts[0].balance;
+    const expenses = async () => (await as(mine, 'GET', '/api/transactions')).body.transactions;
+
+    await refused(pay(mine, { ...paid, accountId: '' }), 400, 'account_required');
+    await refused(pay(mine, { ...paid, budgetId: '' }), 400, 'budget_required');
+    await refused(pay(mine, { ...paid, price: 0 }), 400, 'invalid_total');
+    await refused(pay(other, paid), 400, 'account_not_found');
+    assert.deepEqual(await expenses(), []);
+
+    const bought = (await pay(mine, paid)).body.item;
+    assert.deepEqual([bought.done, bought.price], [true, 45.5]);
+    await refused(pay(mine, paid), 404, 'item_not_found');
+    assert.equal(await balance(), 454.5);
+    let [expense] = await expenses();
+    assert.deepEqual([expense.title, expense.budgetId, expense.accountId], ['Rice', food.id, bank.id]);
+
+    // Undone here, or deleted among the transactions, the item is to be bought again.
+    assert.equal((await as(mine, 'DELETE', `/api/shopping/${rice.id}/payment`)).status, 204);
+    assert.equal(await balance(), 500);
+    await pay(mine, paid);
+    [expense] = await expenses();
+    await as(mine, 'DELETE', `/api/transactions/${expense.id}`);
+    assert.equal((await as(mine, 'GET', '/api/shopping')).body.items[0].done, false);
+    await pay(mine, paid);
+
+    await as(other, 'DELETE', '/api/shopping/done');
+    assert.deepEqual(await names(mine), ['Rice', 'Soap']);
+    assert.equal((await as(mine, 'DELETE', '/api/shopping/done')).status, 204);
+    assert.deepEqual(await names(mine), ['Soap']);
+    // Cleared, but what was paid is still there to add up.
+    const [kept] = (await as(mine, 'GET', '/api/shopping')).body.items;
+    assert.deepEqual([kept.name, kept.price, kept.cleared], ['Rice', 45.5, true]);
+    assert.equal(await balance(), 454.5);
+    assert.equal((await as(mine, 'DELETE', `/api/shopping/${soap.id}`)).status, 204);
+    assert.deepEqual(await names(mine), []);
   });
 });
 

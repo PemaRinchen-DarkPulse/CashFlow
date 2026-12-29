@@ -10,6 +10,7 @@ const NAMES = {
   debts: 'debt_records',
   goals: 'savings_goals',
   moves: 'budget_moves',
+  shopping: 'shopping_items',
   transactions: 'ledger_transactions',
   transfers: 'account_transfers',
 };
@@ -67,6 +68,7 @@ async function ensureIndexes(db) {
     ['debts', byCreation],
     ['goals', byCreation],
     ['moves', byCreation],
+    ['shopping', byCreation],
     ['transfers', byCreation],
     ['transactions', { userId: 1, date: -1 }],
   ];

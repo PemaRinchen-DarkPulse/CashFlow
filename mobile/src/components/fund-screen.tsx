@@ -90,15 +90,7 @@ export function FundScreen({ fund: key }: { fund: FundKey }) {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <Pressable
-            style={({ pressed }) => [styles.back, pressed && styles.pressed]}
-            onPress={back}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Go back">
-            <Ionicons name="chevron-back" size={24} color={Colors.text} />
-          </Pressable>
-          <View>
+          <View style={styles.heading}>
             <Text style={styles.title} accessibilityRole="header">
               {fund.title}
             </Text>
@@ -106,6 +98,14 @@ export function FundScreen({ fund: key }: { fund: FundKey }) {
               {FULL_MONTHS[now.getMonth()]} {now.getFullYear()}
             </Text>
           </View>
+          <Pressable
+            style={({ pressed }) => [styles.back, pressed && styles.pressed]}
+            onPress={back}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Go back">
+            <Ionicons name="arrow-back" size={24} color={Colors.text} />
+          </Pressable>
         </View>
 
         {budgets === null && !loadError && (
@@ -248,6 +248,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.7 },
 
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12 },
+  heading: { flex: 1 },
   back: {
     width: 40,
     height: 40,

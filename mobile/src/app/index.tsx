@@ -25,6 +25,8 @@ export default function LoginScreen() {
 
   // Skip this screen if a remembered session is still good.
   useEffect(() => {
+    // Not waited for: wakes the server and its database while the email and PIN are being typed.
+    api('/warm');
     let cancelled = false;
     restorableToken().then((token) => {
       if (cancelled) return;

@@ -17,7 +17,7 @@ function authenticate(tokens) {
       if (!req.userId) throw expired();
       return next();
     }
-    const open = (req.path === '/' && (req.method === 'GET' || req.method === 'HEAD'))
+    const open = ((req.path === '/' || req.path === '/warm') && (req.method === 'GET' || req.method === 'HEAD'))
       || (req.method === 'POST' && PUBLIC_POSTS.has(req.path));
     if (open) return next();
     throw header === undefined ? noSession() : expired();

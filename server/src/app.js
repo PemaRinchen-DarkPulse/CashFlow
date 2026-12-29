@@ -44,9 +44,17 @@ function createApp({ connect, db, secret, mailer, photos, cache }) {
     next();
   });
 
+  // Asked for while the sign-in screen is open, so the server is started, connected to the database and
+  // has its photo library loaded before the person presses Log in.
+  app.get('/warm', async (req, res) => {
+    photos.warm?.();
+    await db.command({ ping: 1 });
+    res.json({ ok: true });
+  });
+
   app.use(require('./auth/routes')(deps));
   app.use(require('./auth/photos')(deps));
-  for (const name of ['accounts', 'budgets', 'debts', 'goals', 'moves', 'transactions', 'transfers']) {
+  for (const name of ['accounts', 'budgets', 'debts', 'goals', 'moves', 'shopping', 'transactions', 'transfers']) {
     app.use(require(`./routes/${name}`)(deps));
   }
 
