@@ -4,8 +4,10 @@ import { ComponentProps, useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AppIcon } from '@/components/app-icon';
 import { EmptyState } from '@/components/empty-state';
 import { Skeleton, SkeletonGroup } from '@/components/skeleton';
+import { SUMMARY_HEIGHT, SummaryCard } from '@/components/summary-card';
 import { Colors } from '@/constants/theme';
 import { call, isSessionError } from '@/utils/authed-api';
 import { formatNu } from '@/utils/format';
@@ -73,8 +75,6 @@ export function FundScreen({ fund: key }: { fund: FundKey }) {
     setAttempt((n) => n + 1);
   };
 
-  const back = () => (router.canGoBack() ? router.back() : router.replace('/home'));
-
   const fund = FUNDS[key];
   const budget = budgets?.find((b) => fund.match.test(b.name));
   const now = new Date();
@@ -98,19 +98,11 @@ export function FundScreen({ fund: key }: { fund: FundKey }) {
               {FULL_MONTHS[now.getMonth()]} {now.getFullYear()}
             </Text>
           </View>
-          <Pressable
-            style={({ pressed }) => [styles.back, pressed && styles.pressed]}
-            onPress={back}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Go back">
-            <Ionicons name="arrow-back" size={24} color={Colors.text} />
-          </Pressable>
         </View>
 
         {budgets === null && !loadError && (
           <SkeletonGroup label={`Loading ${fund.title.toLowerCase()}`}>
-            <Skeleton height={152} radius={16} style={styles.skeletonSummary} />
+            <Skeleton height={SUMMARY_HEIGHT} radius={12} style={styles.skeletonSummary} />
             {[0, 1].map((i) => (
               <Skeleton key={i} height={156} radius={20} style={styles.skeletonItem} />
             ))}
@@ -142,48 +134,23 @@ export function FundScreen({ fund: key }: { fund: FundKey }) {
         {budget && (
           <>
             {/* Summary */}
-            <View style={styles.summary}>
-              <View style={styles.summaryTop}>
-                <View>
-                  <Text style={styles.summaryLabel}>Total Unspent</Text>
-                  <Text style={styles.summaryAmount}>{money(net)}</Text>
-                  <Text style={styles.summaryOf}>of {money(setAside)} set aside</Text>
-                </View>
-                <View style={styles.pctBadge}>
-                  <Text style={styles.pctText}>{usedPct}%</Text>
-                  <Text style={styles.pctSub}>used</Text>
-                </View>
-              </View>
-
-              <View style={styles.summaryBar}>
-                <View
-                  style={[
-                    styles.summaryFill,
-                    { width: `${Math.min(usedPct, 100)}%`, backgroundColor: usedPct >= 100 ? '#FF8A8F' : '#fff' },
-                  ]}
-                />
-              </View>
-
-              <View style={styles.summaryStats}>
-                <View style={styles.stat}>
-                  <Text style={styles.statLabel}>Taken out</Text>
-                  <Text style={styles.statValue}>{money(takenOut)}</Text>
-                </View>
-                <View style={styles.statDivider} />
-                <View style={styles.stat}>
-                  <Text style={styles.statLabel}>Each month</Text>
-                  <Text style={styles.statValue}>{money(budget.limit)}</Text>
-                </View>
-                <View style={styles.statDivider} />
-                <View style={styles.stat}>
-                  <Text style={styles.statLabel}>Months</Text>
-                  <Text style={styles.statValue}>{months.length}</Text>
-                </View>
-              </View>
-            </View>
+            <SummaryCard
+              label="Total Unspent"
+              amount={money(net)}
+              sub={`of ${money(setAside)} set aside`}
+              badge={{ value: `${usedPct}%`, word: 'used' }}
+              progress={usedPct}
+              over={usedPct >= 100}
+              stats={[
+                { label: 'Taken out', value: money(takenOut) },
+                { label: 'Each month', value: money(budget.limit) },
+                { label: 'Months', value: String(months.length) },
+              ]}
+            />
 
             <View style={styles.sectionRow}>
               <Text style={styles.sectionTitle}>Months</Text>
+              <Text style={styles.sectionSub}>What you set aside, spent and kept each month</Text>
             </View>
 
             {months.map((m) => {
@@ -194,7 +161,7 @@ export function FundScreen({ fund: key }: { fund: FundKey }) {
                   <View style={styles.itemTop}>
                     <View
                       style={[styles.itemIcon, { backgroundColor: `${budget.color}22`, borderColor: `${budget.color}33` }]}>
-                      <Ionicons name={budget.icon as IconName} size={22} color={budget.color} />
+                      <AppIcon name={budget.icon as IconName} size={22} color={budget.color} />
                     </View>
                     <View style={styles.flex}>
                       <Text style={styles.itemName} numberOfLines={1}>
@@ -240,7 +207,7 @@ function statusColor(pct: number, base: string) {
   return base;
 }
 
-// The same look as the Budget tab: its summary card and its item cards.
+// The same look as the Budget tab's item cards.
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.bg },
   scroll: { paddingHorizontal: 20, paddingBottom: 24 },
@@ -249,16 +216,6 @@ const styles = StyleSheet.create({
 
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12 },
   heading: { flex: 1 },
-  back: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.card,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
   title: { fontSize: 26, fontWeight: '700', color: Colors.text },
   subtitle: { fontSize: 13, color: Colors.muted },
 
@@ -279,48 +236,10 @@ const styles = StyleSheet.create({
   errorText: { flex: 1, fontSize: 13, color: Colors.text },
   retry: { fontSize: 13, fontWeight: '700', color: Colors.purple },
 
-  summary: {
-    marginTop: 12,
-    borderRadius: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    backgroundColor: Colors.purple,
-    shadowColor: Colors.purple,
-    shadowOpacity: 0.35,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 8,
-  },
-  summaryTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  summaryLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 12 },
-  summaryAmount: { color: '#fff', fontSize: 22, fontWeight: '700' },
-  summaryOf: { color: 'rgba(255,255,255,0.75)', fontSize: 11 },
-  pctBadge: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pctText: { color: '#fff', fontSize: 14, fontWeight: '700' },
-  pctSub: { color: 'rgba(255,255,255,0.8)', fontSize: 9 },
-  summaryBar: {
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255,255,255,0.25)',
-    marginTop: 12,
-    overflow: 'hidden',
-  },
-  summaryFill: { height: 8, borderRadius: 4 },
-  summaryStats: { flexDirection: 'row', marginTop: 12, alignItems: 'center' },
-  stat: { flex: 1, alignItems: 'center' },
-  statLabel: { color: 'rgba(255,255,255,0.75)', fontSize: 10 },
-  statValue: { color: '#fff', fontSize: 13, fontWeight: '600' },
-  statDivider: { width: 1, height: 24, backgroundColor: 'rgba(255,255,255,0.25)' },
 
-  sectionRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 24, marginBottom: 12 },
+  sectionRow: { marginTop: 24, marginBottom: 12 },
   sectionTitle: { fontSize: 16, fontWeight: '700', color: Colors.text },
+  sectionSub: { fontSize: 12, lineHeight: 16, color: Colors.muted, marginTop: 4 },
 
   item: {
     backgroundColor: Colors.card,

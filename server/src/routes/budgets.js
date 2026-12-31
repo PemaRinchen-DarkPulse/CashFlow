@@ -34,7 +34,8 @@ function checkedColor(color) {
 const present = (budget) => ({
   id: budget._id.toString(),
   name: budget.name,
-  icon: budget.icon,
+  // The flag is no longer offered; budgets saved with it show the trophy instead.
+  icon: budget.icon === 'flag' ? 'trophy' : budget.icon,
   color: budget.color,
   limit: fromMinor(budget.limitMinor),
   createdAt: budget.createdAt,

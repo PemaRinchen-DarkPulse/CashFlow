@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { ComponentProps } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { AppIcon } from '@/components/app-icon';
 import { Colors } from '@/constants/theme';
 
 /** The card a list shows while it has nothing in it: what it is for, and the button that starts it. */
@@ -21,7 +22,7 @@ export function EmptyState({
   return (
     <View style={styles.card}>
       <View style={styles.icon}>
-        <Ionicons name={icon} size={32} color={Colors.purple} />
+        <AppIcon name={icon} size={32} color={Colors.purple} />
       </View>
       <Text style={styles.title}>{title}</Text>
       <Text style={styles.text}>{text}</Text>

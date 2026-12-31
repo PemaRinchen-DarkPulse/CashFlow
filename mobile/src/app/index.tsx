@@ -3,9 +3,9 @@ import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { AuthButton, AuthField, authStyles, GoogleOption, InputRef, useBusy } from '@/components/auth-form';
-import { AuthShell } from '@/components/auth-shell';
-import { PinField } from '@/components/code-input';
+import { AuthButton, authStyles, GoogleOption, InputRef, useBusy } from '@/components/auth-form';
+import { authLook, AuthLayout } from '@/components/auth-layout';
+import { FloatingField, FloatingPin } from '@/components/floating-field';
 import { Colors } from '@/constants/theme';
 import { api, Session } from '@/utils/api';
 import { restorableToken, startSession } from '@/utils/session';
@@ -19,9 +19,11 @@ export default function LoginScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   const [errors, setErrors] = useState<Errors>({});
   const emailRef = useRef<InputRef>(null);
+  const pinRef = useRef<InputRef>(null);
   const [busy, run] = useBusy();
   // Keeps the form hidden until it is known that nobody is signed in.
   const [restoring, setRestoring] = useState(true);
+
 
   // Skip this screen if a remembered session is still good.
   useEffect(() => {
@@ -66,32 +68,32 @@ export default function LoginScreen() {
   if (restoring) return <View style={styles.restoring} />;
 
   return (
-    <AuthShell push={16}>
-      <Text style={authStyles.title}>Welcome back</Text>
-
+    <AuthLayout question="Not registered?" link="Sign up" onLink={() => router.push('/sign-up')}>
       {notice && <Text style={authStyles.notice}>{notice}</Text>}
 
-      <AuthField
+      <FloatingField
         ref={emailRef}
-        label="Login ID"
-        placeholder="Enter your email address"
+        label="Email address"
         value={email}
+        error={errors.email}
         onChangeText={(value) => {
           setEmail(value);
           setErrors((e) => ({ ...e, email: undefined }));
         }}
-        error={errors.email}
         keyboardType="email-address"
         autoCapitalize="none"
-        autoComplete="username"
-        returnKeyType="done"
+        autoCorrect={false}
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => pinRef.current?.focus()}
       />
-      <PinField
-        label="PIN"
-        autoFocus={false}
+
+      <FloatingPin
+        ref={pinRef}
+        label="6-digit PIN"
         value={pin}
         error={errors.pin}
-        onChange={(value) => {
+        onChangeText={(value) => {
           setPin(value);
           setErrors((e) => ({ ...e, pin: undefined }));
         }}
@@ -105,47 +107,44 @@ export default function LoginScreen() {
           accessibilityRole="checkbox"
           accessibilityState={{ checked: remember }}>
           <View style={[styles.box, remember && styles.boxOn]}>
-            {remember && <Ionicons name="checkmark" size={12} color="#fff" />}
+            {remember && <Ionicons name="checkmark" size={16} color="#fff" />}
           </View>
-          <Text style={authStyles.text}>Remember Me</Text>
+          <Text style={styles.rememberText}>Remember me</Text>
         </Pressable>
         <Pressable
           onPress={() => router.push({ pathname: '/forgot-password', params: { email: email.trim() } })}
           hitSlop={12}
           accessibilityRole="button">
-          <Text style={[authStyles.text, { color: Colors.muted }]}>Forgot PIN?</Text>
+          <Text style={styles.forgot}>Forgot PIN?</Text>
         </Pressable>
       </View>
 
-      <AuthButton label="Log in" onPress={login} busy={busy} />
+      <AuthButton label="Log in" onPress={login} busy={busy} style={authLook.button} textStyle={authLook.buttonText} />
 
       <GoogleOption
         label="Log in with Google"
+        style={[authLook.button, authLook.google]}
+        textStyle={[authLook.buttonText, authLook.googleText]}
         onPress={() => setNotice('Google sign-in is not connected yet.')}
       />
-
-      <View style={authStyles.linkRow}>
-        <Text style={authStyles.text}>Not registered?</Text>
-        <Pressable onPress={() => router.push('/sign-up')} hitSlop={12} accessibilityRole="button">
-          <Text style={authStyles.link}>Sign up</Text>
-        </Pressable>
-      </View>
-    </AuthShell>
+    </AuthLayout>
   );
 }
 
 const styles = StyleSheet.create({
-  restoring: { flex: 1, backgroundColor: Colors.bg },
-  options: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
-  remember: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  restoring: { flex: 1, backgroundColor: Colors.card },
+  options: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
+  remember: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   box: {
-    width: 16,
-    height: 16,
-    borderWidth: 1,
-    borderColor: Colors.inactive,
+    width: 20,
+    height: 20,
     borderRadius: 4,
+    borderWidth: 1,
+    borderColor: Colors.muted,
     alignItems: 'center',
     justifyContent: 'center',
   },
   boxOn: { backgroundColor: Colors.purple, borderColor: Colors.purple },
+  rememberText: { fontSize: 14, color: Colors.text },
+  forgot: { fontSize: 14, fontWeight: '600', color: Colors.purple },
 });

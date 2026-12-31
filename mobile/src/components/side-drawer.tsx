@@ -20,8 +20,8 @@ export function SideDrawer({
   children: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
-  // Most of the screen, like the usual app drawer, with the page peeking out on the right.
-  const width = Math.min(Math.round((useWindowDimensions().width * 0.85) / 4) * 4, 360);
+  // Just over two thirds of a phone's screen: room for the longest label, with the page still in view.
+  const width = Math.min(Math.round((useWindowDimensions().width * 0.68) / 4) * 4, 280);
   // 0 is closed, 1 is open.
   const [progress] = useState(() => new Animated.Value(0));
   // Stays mounted while it slides shut.
@@ -56,7 +56,7 @@ export function SideDrawer({
         <ScrollView
           showsVerticalScrollIndicator={false}
           // Runs under the gesture area, so its content is padded clear of it.
-          contentContainerStyle={{ paddingTop: 16, paddingBottom: insets.bottom + 24 }}>
+          contentContainerStyle={{ flexGrow: 1, paddingTop: 16, paddingBottom: insets.bottom + 24 }}>
           {children}
         </ScrollView>
       </Animated.View>

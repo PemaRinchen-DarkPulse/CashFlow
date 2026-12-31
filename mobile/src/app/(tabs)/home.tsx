@@ -11,7 +11,7 @@ import { AppDrawer } from '@/components/app-drawer';
 import { EmptyState } from '@/components/empty-state';
 import { Skeleton, SkeletonGroup } from '@/components/skeleton';
 import { TransactionCard } from '@/components/transaction-card';
-import { CATEGORIES } from '@/constants/categories';
+import { SUMMARY_HEIGHT, SummaryCard } from '@/components/summary-card';
 import { Colors } from '@/constants/theme';
 import { call, isSessionError } from '@/utils/authed-api';
 import { formatDate, fromIsoDay } from '@/utils/date';
@@ -37,9 +37,6 @@ type Saved = {
   budgetId?: string | null;
   accountId?: string | null;
 };
-
-// How an expense looks when it has neither a category nor a budget.
-const FALLBACK_LOOK = { icon: 'receipt' as IconName, color: PURPLE };
 
 /** Up to this many spending slices are named; the rest are gathered under "Other". */
 const MAX_SLICES = 4;
@@ -174,6 +171,10 @@ export default function Index() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `now` only matters when the data changes
   }, [accounts, budgets, saved]);
 
+  // Of this month's income; with none, any spending is all of it.
+  const spentPct =
+    figures.income > 0 ? Math.round((figures.spent / figures.income) * 100) : figures.spent > 0 ? 100 : 0;
+
   const actions: { label: string; icon: IconName; bg: string; color: string; onPress: () => void }[] = [
     { label: 'Transactions', icon: 'swap-horizontal', bg: '#FCE4EF', color: Colors.pink, onPress: () => router.navigate('/transaction') },
     { label: 'Budget', icon: 'pie-chart', bg: '#FDE8D6', color: '#F2793A', onPress: () => router.navigate('/budget') },
@@ -224,7 +225,7 @@ export default function Index() {
 
         {!loaded && !loadError && (
           <SkeletonGroup label="Loading your overview">
-            <Skeleton height={148} radius={20} style={styles.skeletonCard} />
+            <Skeleton height={SUMMARY_HEIGHT} radius={12} style={styles.skeletonCard} />
             <Skeleton height={88} radius={16} style={styles.skeletonCard} />
             <Skeleton height={160} radius={20} style={styles.skeletonCard} />
           </SkeletonGroup>
@@ -243,36 +244,28 @@ export default function Index() {
         {loaded && (
           <>
             {/* Balance card */}
-            <View style={styles.card}>
-              <View style={styles.cardTop}>
-                <View>
-                  <Text style={styles.cardLabel} numberOfLines={1}>
-                    {greetingFor(now.getHours())}
-                    {firstName ? `, ${firstName}` : ''}
-                  </Text>
-                  <Text style={styles.cardTotal}>{visible ? money(figures.balance) : mask}</Text>
-                </View>
+            <SummaryCard
+              label={`${greetingFor(now.getHours())}${firstName ? `, ${firstName}` : ''}`}
+              amount={visible ? money(figures.balance) : mask}
+              sub={visible ? `${figures.net < 0 ? '-' : '+'} ${money(Math.abs(figures.net))} this month` : mask}
+              progress={visible ? spentPct : 0}
+              over={visible && figures.spent > figures.income}
+              stats={[
+                { label: 'Income', value: visible ? money(figures.income) : mask },
+                { label: 'Spent', value: visible ? money(figures.spent) : mask },
+                { label: 'Accounts', value: String(accounts.length) },
+              ]}
+              action={
                 <Pressable
+                  style={styles.eye}
                   onPress={() => setVisible((v) => !v)}
-                  hitSlop={12}
+                  hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel={visible ? 'Hide balance' : 'Show balance'}>
-                  <Ionicons name={visible ? 'eye-outline' : 'eye-off-outline'} size={26} color="rgba(255,255,255,0.85)" />
+                  <Ionicons name={visible ? 'eye-outline' : 'eye-off-outline'} size={24} color="#fff" />
                 </Pressable>
-              </View>
-              <View style={styles.cardBottom}>
-                <View>
-                  <Text style={styles.cardLabelSmall}>This month</Text>
-                  <Text style={styles.cardAvail}>
-                    {visible ? `${figures.net < 0 ? '-' : '+'} ${money(Math.abs(figures.net))}` : mask}
-                  </Text>
-                </View>
-                <View style={styles.mc}>
-                  <View style={[styles.mcCircle, { backgroundColor: '#EB001B' }]} />
-                  <View style={[styles.mcCircle, { backgroundColor: '#F79E1B', marginLeft: -8, opacity: 0.95 }]} />
-                </View>
-              </View>
-            </View>
+              }
+            />
 
             {/* Quick actions */}
             <View style={styles.actions}>
@@ -292,7 +285,10 @@ export default function Index() {
             </View>
 
             {/* Spending overview */}
-            <Text style={styles.sectionTitle}>Spending Overview</Text>
+            <View style={styles.sectionHead}>
+              <Text style={styles.sectionTitle}>Spending Overview</Text>
+              <Text style={styles.sectionSub}>Where your money went this month</Text>
+            </View>
             <View style={styles.panel}>
               {figures.slices.length ? (
                 <>
@@ -316,7 +312,10 @@ export default function Index() {
 
             {/* Recent transactions */}
             <View style={styles.sectionRow}>
-              <Text style={styles.sectionTitle}>Recent Transactions</Text>
+              <View style={styles.sectionHead}>
+                <Text style={styles.sectionTitle}>Recent Transactions</Text>
+                <Text style={styles.sectionSub}>The last three you added</Text>
+              </View>
               <Pressable
                 style={styles.seeAll}
                 onPress={() => router.push('/transaction')}
@@ -332,18 +331,10 @@ export default function Index() {
                 rows={figures.recent.map((t) => {
                   const isIncome = t.type === 'income';
                   const budget = budgets?.find((b) => b.id === t.budgetId);
-                  // A category when it has one; otherwise it looks like its budget.
-                  const look = CATEGORIES.find((c) => c.name === t.category) ?? {
-                    icon: (budget?.icon as IconName | undefined) ?? FALLBACK_LOOK.icon,
-                    color: budget?.color ?? FALLBACK_LOOK.color,
-                  };
                   return {
                     key: t.id,
                     title: t.title,
                     sub: [t.category, budget?.name].filter(Boolean).join(' · ') || (isIncome ? 'Income' : 'Expense'),
-                    icon: look.icon,
-                    color: look.color,
-                    bg: `${look.color}22`,
                     amount: `${isIncome ? '+' : '-'} ${money(t.amount)}`,
                     amountColor: isIncome ? Colors.green : Colors.red,
                     date: formatDate(fromIsoDay(t.date)),
@@ -382,30 +373,14 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   avatarImage: { width: '100%', height: '100%' },
-  card: {
-    marginTop: 16,
-    borderRadius: 20,
-    padding: 20,
-    backgroundColor: PURPLE,
-    shadowColor: PURPLE,
-    shadowOpacity: 0.35,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 8,
-  },
-  cardTop: { flexDirection: 'row', justifyContent: 'space-between' },
-  cardLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 13 },
-  cardTotal: { color: '#fff', fontSize: 30, fontWeight: '700', marginTop: 4 },
-  cardBottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 20 },
-  cardLabelSmall: { color: 'rgba(255,255,255,0.75)', fontSize: 12 },
-  cardAvail: { color: '#fff', fontSize: 16, fontWeight: '600', marginTop: 0 },
-  mc: { flexDirection: 'row' },
-  mcCircle: { width: 26, height: 26, borderRadius: 13 },
+  eye: { width: 32, height: 48, alignItems: 'center', justifyContent: 'center' },
   actions: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 20, paddingHorizontal: 4 },
   actionItem: { alignItems: 'center', gap: 8 },
   actionBtn: { width: 56, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   actionLabel: { fontSize: 12, color: TEXT },
-  sectionTitle: { fontSize: 15, fontWeight: '700', color: TEXT, marginTop: 24, marginBottom: 12 },
+  sectionHead: { flexShrink: 1, marginTop: 24, marginBottom: 12 },
+  sectionTitle: { fontSize: 15, fontWeight: '700', color: TEXT },
+  sectionSub: { fontSize: 12, lineHeight: 16, color: MUTED, marginTop: 4 },
   sectionRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   seeAll: {
     flexDirection: 'row',

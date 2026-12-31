@@ -6,7 +6,8 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { InputRef, useBusy } from '@/components/auth-form';
-import { PIN_LENGTH, PinField } from '@/components/code-input';
+import { PIN_LENGTH } from '@/components/code-input';
+import { FloatingPin } from '@/components/floating-field';
 import { Colors } from '@/constants/theme';
 import { call } from '@/utils/authed-api';
 import { notify } from '@/utils/confirm';
@@ -89,7 +90,7 @@ export default function ChangePinScreen() {
         style={[
           styles.page,
           { paddingTop: insets.top, paddingBottom: 24 + insets.bottom },
-          areaH > 0 && { flex: 0, height: areaH },
+          areaH > 0 && { flexGrow: 0, height: areaH },
         ]}
       >
         <View style={styles.header}>
@@ -118,37 +119,34 @@ export default function ChangePinScreen() {
                 {notice}
               </Text>
             )}
-            <PinField
-              fill
-              label="Enter your current PIN"
-              inputRef={currentRef}
+            <FloatingPin
+              label="Current PIN"
+              ref={currentRef}
               value={current}
               error={errors.current}
-              onChange={(value) => {
+              onChangeText={(value) => {
                 setCurrent(value);
                 clearError('current');
                 if (value.length === PIN_LENGTH) nextRef.current?.focus();
               }}
             />
-            <PinField
-              fill
-              label="Enter your new PIN"
-              inputRef={nextRef}
+            <FloatingPin
+              label="New PIN"
+              ref={nextRef}
               value={next}
               error={errors.next}
-              onChange={(value) => {
+              onChangeText={(value) => {
                 setNext(value);
                 clearError('next');
                 if (value.length === PIN_LENGTH) confirmRef.current?.focus();
               }}
             />
-            <PinField
-              fill
-              label="Confirm PIN"
-              inputRef={confirmRef}
+            <FloatingPin
+              label="Confirm new PIN"
+              ref={confirmRef}
               value={confirm}
               error={errors.confirm}
-              onChange={(value) => {
+              onChangeText={(value) => {
                 setConfirm(value);
                 clearError('confirm');
               }}
@@ -191,9 +189,9 @@ export default function ChangePinScreen() {
 
 // Same page frame, back button and cards as the other screens.
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Colors.bg },
+  safe: { flex: 1, backgroundColor: Colors.card },
   flex: { flex: 1 },
-  page: { flex: 1, paddingHorizontal: 20 },
+  page: { flexGrow: 1, paddingHorizontal: 20 },
   pressed: { opacity: 0.7 },
 
   header: {
@@ -242,13 +240,13 @@ const styles = StyleSheet.create({
     color: Colors.purple,
   },
   button: {
-    height: 56,
-    borderRadius: 28,
+    height: 48,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: Colors.purple,
   },
   // The purple at 40%, but solid, so nothing shows through the button.
   buttonOff: { backgroundColor: '#B3AAE0' },
-  buttonText: { fontSize: 15, fontWeight: '600', color: '#fff' },
+  buttonText: { fontSize: 16, fontWeight: '600', color: '#fff' },
 });

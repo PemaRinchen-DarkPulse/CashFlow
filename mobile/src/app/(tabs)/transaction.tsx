@@ -13,6 +13,7 @@ import { BANK_COLOR, PickRow } from '@/components/pick-row';
 import { Skeleton, SkeletonGroup } from '@/components/skeleton';
 import { TransactionCard } from '@/components/transaction-card';
 import { CATEGORIES, IconName, TxType, categoryOf } from '@/constants/categories';
+import { SummaryCard } from '@/components/summary-card';
 import { Colors } from '@/constants/theme';
 import { api } from '@/utils/api';
 import { call, isSessionError } from '@/utils/authed-api';
@@ -49,9 +50,6 @@ const fromServer = ({ date, budgetId, accountId, ...t }: ServerTransaction): Tra
 
 // The part of a budget this screen needs.
 type BudgetChoice = { id: string; name: string; icon: IconName; color: string };
-
-// How an expense looks when it has neither a category nor a budget.
-const FALLBACK_LOOK: { icon: IconName; color: string } = { icon: 'receipt', color: Colors.purple };
 
 type Filter = 'all' | TxType;
 
@@ -124,6 +122,8 @@ export default function TransactionScreen() {
     }
     return { income: inc, expense: exp };
   }, [items]);
+  // With no income, any spending is all of it.
+  const spentPct = income > 0 ? Math.round((expense / income) * 100) : expense > 0 ? 100 : 0;
 
   const sections = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -208,31 +208,19 @@ export default function TransactionScreen() {
         </Pressable>
       </View>
 
-      <View style={styles.summary}>
-        <View style={styles.stat}>
-          <View style={styles.statHead}>
-            <Ionicons name="arrow-down-circle" size={16} color="#8FF0C4" />
-            <Text style={styles.statLabel}>Income</Text>
-          </View>
-          <Text style={styles.statValue}>{formatNu(income)}</Text>
-        </View>
-        <View style={styles.statDivider} />
-        <View style={styles.stat}>
-          <View style={styles.statHead}>
-            <Ionicons name="arrow-up-circle" size={16} color="#FFB3B6" />
-            <Text style={styles.statLabel}>Expense</Text>
-          </View>
-          <Text style={styles.statValue}>{formatNu(expense)}</Text>
-        </View>
-        <View style={styles.statDivider} />
-        <View style={styles.stat}>
-          <View style={styles.statHead}>
-            <Ionicons name="wallet" size={16} color="#fff" />
-            <Text style={styles.statLabel}>Net</Text>
-          </View>
-          <Text style={styles.statValue}>{formatNu(income - expense)}</Text>
-        </View>
-      </View>
+      <SummaryCard
+        label="Net balance"
+        amount={formatNu(income - expense)}
+        sub={`from ${formatNu(income)} income`}
+        badge={{ value: `${spentPct}%`, word: 'spent' }}
+        progress={spentPct}
+        over={expense > income}
+        stats={[
+          { label: 'Income', value: formatNu(income) },
+          { label: 'Expense', value: formatNu(expense) },
+          { label: 'Records', value: String(items.length) },
+        ]}
+      />
 
       <View style={styles.search}>
         <Ionicons name="search" size={18} color={Colors.inactive} />
@@ -284,8 +272,6 @@ export default function TransactionScreen() {
               rows={day.data.map((t) => {
                 const isIncome = t.type === 'income';
                 const budget = budgets?.find((b) => b.id === t.budgetId);
-                // A category when it has one; otherwise it looks like its budget.
-                const cat = CATEGORIES.find((c) => c.name === t.category) ?? budget ?? FALLBACK_LOOK;
                 return {
                   key: t.id,
                   title: t.title,
@@ -293,9 +279,6 @@ export default function TransactionScreen() {
                     [t.category, budget?.name, accounts?.find((a) => a.id === t.accountId)?.name]
                       .filter(Boolean)
                       .join(' · ') || (isIncome ? 'Income' : 'Expense'),
-                  icon: cat.icon,
-                  color: cat.color,
-                  bg: `${cat.color}22`,
                   amount: `${isIncome ? '+' : '-'} ${formatNu(t.amount, 2)}`,
                   amountColor: isIncome ? Colors.green : Colors.red,
                   onPress: () => openEdit(t),
@@ -583,25 +566,6 @@ const styles = StyleSheet.create({
   },
   addText: { color: '#fff', fontSize: 14, fontWeight: '600' },
 
-  summary: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 12,
-    borderRadius: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
-    backgroundColor: Colors.purple,
-    shadowColor: Colors.purple,
-    shadowOpacity: 0.35,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 8,
-  },
-  stat: { flex: 1, alignItems: 'center' },
-  statHead: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  statLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 11 },
-  statValue: { color: '#fff', fontSize: 14, fontWeight: '700', marginTop: 4 },
-  statDivider: { width: 1, height: 28, backgroundColor: 'rgba(255,255,255,0.25)' },
 
   search: {
     flexDirection: 'row',

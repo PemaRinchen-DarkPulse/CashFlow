@@ -1,6 +1,6 @@
-import { Ionicons } from '@expo/vector-icons';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { AppIcon } from '@/components/app-icon';
 import { IconName } from '@/constants/categories';
 import { Colors } from '@/constants/theme';
 
@@ -48,7 +48,7 @@ export function PickRow({
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
                 style={[styles.chip, active && { backgroundColor: `${c.color}22`, borderColor: c.color }]}>
-                <Ionicons name={c.icon} size={16} color={c.color} />
+                <AppIcon name={c.icon} size={16} color={c.color} />
                 <Text style={[styles.chipText, active && { color: c.color, fontWeight: '600' }]}>{c.label}</Text>
               </Pressable>
             );

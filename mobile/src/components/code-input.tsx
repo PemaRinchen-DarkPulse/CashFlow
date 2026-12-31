@@ -63,59 +63,15 @@ export function CodeInput({
   );
 }
 
-/** A labelled row of PIN boxes with its error underneath. */
-export function PinField({
-  label,
-  value,
-  onChange,
-  error,
-  autoFocus,
-  inputRef,
-  fill,
-}: {
-  label: string;
-  value: string;
-  onChange: (pin: string) => void;
-  error?: string;
-  autoFocus?: boolean;
-  inputRef?: Ref<InputRef>;
-  fill?: boolean;
-}) {
-  return (
-    <View style={styles.pin}>
-      <Text style={styles.pinLabel}>{label}</Text>
-      <CodeInput
-        length={PIN_LENGTH}
-        secret
-        fill={fill}
-        autoFocus={autoFocus}
-        label={label}
-        inputRef={inputRef}
-        value={value}
-        invalid={!!error}
-        onChange={onChange}
-      />
-      {!!error && (
-        <Text accessibilityRole="alert" style={styles.pinError}>
-          {error}
-        </Text>
-      )}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  pin: { marginBottom: 16, gap: 8 },
-  pinLabel: { fontSize: 14, lineHeight: 16, fontWeight: '500', color: Colors.text },
-  pinError: { fontSize: 12, lineHeight: 16, color: Colors.red },
   row: { flexDirection: 'row', gap: 8 },
   box: {
     flex: 1,
     maxWidth: 44,
     aspectRatio: 1,
     borderWidth: 1,
-    borderColor: Colors.inactive,
-    borderRadius: 8,
+    borderColor: Colors.muted,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#fff',

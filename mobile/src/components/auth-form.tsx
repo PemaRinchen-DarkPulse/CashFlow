@@ -90,12 +90,14 @@ export function AuthButton({
   icon,
   style,
   busy,
+  textStyle,
 }: {
   label: string;
   onPress: () => void;
   icon?: ReactNode;
   style?: StyleProp<ViewStyle>;
   busy?: boolean;
+  textStyle?: StyleProp<TextStyle>;
 }) {
   return (
     <Pressable
@@ -110,7 +112,7 @@ export function AuthButton({
       ) : (
         <>
           {icon}
-          <Text style={styles.actionText}>{label}</Text>
+          <Text style={[styles.actionText, textStyle]}>{label}</Text>
         </>
       )}
     </Pressable>
@@ -118,7 +120,17 @@ export function AuthButton({
 }
 
 // "Or" divider and the Google button.
-export function GoogleOption({ label, onPress }: { label: string; onPress: () => void }) {
+export function GoogleOption({
+  label,
+  onPress,
+  style,
+  textStyle,
+}: {
+  label: string;
+  onPress: () => void;
+  style?: StyleProp<ViewStyle>;
+  textStyle?: StyleProp<TextStyle>;
+}) {
   return (
     <>
       <View style={styles.or}>
@@ -126,19 +138,18 @@ export function GoogleOption({ label, onPress }: { label: string; onPress: () =>
         <Text style={styles.orText}>Or</Text>
         <View style={styles.rule} />
       </View>
-      <AuthButton label={label} icon={<GoogleIcon />} style={styles.google} onPress={onPress} />
+      <AuthButton label={label} icon={<GoogleIcon />} style={[styles.google, style]} textStyle={textStyle} onPress={onPress} />
     </>
   );
 }
 
 export const authStyles = StyleSheet.create({
   title: {
-    marginBottom: 24,
-    fontSize: 20,
-    lineHeight: 28,
-    fontWeight: '800',
+    marginBottom: 16,
+    fontSize: 18,
+    lineHeight: 24,
+    fontWeight: '700',
     textAlign: 'center',
-    textTransform: 'uppercase',
     color: Colors.text,
   },
   notice: { marginBottom: 16, textAlign: 'center', fontSize: 13, color: Colors.purple },

@@ -12,6 +12,7 @@ import { FormSheet, formStyles } from '@/components/form-sheet';
 import { BANK_COLOR, PickRow } from '@/components/pick-row';
 import { Skeleton, SkeletonGroup } from '@/components/skeleton';
 import { IconName } from '@/constants/categories';
+import { SUMMARY_HEIGHT, SummaryCard } from '@/components/summary-card';
 import { Colors } from '@/constants/theme';
 import { call, isSessionError } from '@/utils/authed-api';
 import { confirm } from '@/utils/confirm';
@@ -171,6 +172,8 @@ export default function GoalsScreen() {
 
   const outstanding = (list: Entry[]) => round2(list.reduce((sum, e) => sum + remainingOf(e), 0));
   const saved = round2(goals.reduce((sum, e) => sum + e.paid, 0));
+  const target = round2(goals.reduce((sum, e) => sum + e.total, 0));
+  const savedPct = target > 0 ? Math.round((saved / target) * 100) : 0;
 
   const openForm = (entry: Entry | null) => {
     setEditing(entry);
@@ -265,7 +268,7 @@ export default function GoalsScreen() {
 
         {entries === null && !loadError && (
           <SkeletonGroup label="Loading goals and debts">
-            <Skeleton height={72} radius={20} style={styles.skeletonSummary} />
+            <Skeleton height={SUMMARY_HEIGHT} radius={12} style={styles.skeletonSummary} />
             {[0, 1].map((i) => (
               <Skeleton key={i} height={156} radius={20} style={styles.skeletonCard} />
             ))}
@@ -284,13 +287,18 @@ export default function GoalsScreen() {
 
         {entries && (
           <>
-            <View style={styles.summary}>
-              <Stat icon="arrow-up-circle" tint="#FFB3B6" label="You owe" value={money(outstanding(iOwe))} />
-              <View style={styles.statDivider} />
-              <Stat icon="arrow-down-circle" tint="#8FF0C4" label="Owed to you" value={money(outstanding(owedToMe))} />
-              <View style={styles.statDivider} />
-              <Stat icon="flag" tint="#fff" label="Saved" value={money(saved)} />
-            </View>
+            <SummaryCard
+              label="Saved towards goals"
+              amount={money(saved)}
+              sub={`of ${money(target)} targeted`}
+              badge={{ value: `${savedPct}%`, word: 'saved' }}
+              progress={savedPct}
+              stats={[
+                { label: 'You owe', value: money(outstanding(iOwe)) },
+                { label: 'Owed to you', value: money(outstanding(owedToMe)) },
+                { label: 'Goals', value: String(goals.length) },
+              ]}
+            />
 
             <View style={[styles.segment, styles.tabs]}>
               {(['goals', 'debts'] as Tab[]).map((t) => (
@@ -313,7 +321,7 @@ export default function GoalsScreen() {
                   cards(goals)
                 ) : (
                   <EmptyState
-                    icon="flag"
+                    icon="trophy"
                     title="No goals yet"
                     text="Set a target for something like a new phone or a trip, and see how close you are."
                     action="Create your first goal"
@@ -359,18 +367,6 @@ export default function GoalsScreen() {
   );
 }
 
-function Stat({ icon, tint, label, value }: { icon: IconName; tint: string; label: string; value: string }) {
-  return (
-    <View style={styles.stat}>
-      <View style={styles.statHead}>
-        <Ionicons name={icon} size={16} color={tint} />
-        <Text style={styles.statLabel}>{label}</Text>
-      </View>
-      <Text style={styles.statValue}>{value}</Text>
-    </View>
-  );
-}
-
 function LedgerCard({
   entry,
   today,
@@ -398,13 +394,12 @@ function LedgerCard({
         onPress={onEdit}
         accessibilityRole="button"
         accessibilityLabel={`Edit ${entry.name}${isGoal ? '' : entry.kind === 'owe' ? ', you owe' : ', owes you'}`}>
-        <View style={[styles.tile, { backgroundColor: `${color}22`, borderColor: `${color}33` }]}>
-          {isGoal ? (
-            <Ionicons name="flag" size={22} color={color} />
-          ) : (
+        {/* Debts show the person's initial; goals have no picture. */}
+        {!isGoal && (
+          <View style={[styles.tile, { backgroundColor: `${color}22`, borderColor: `${color}33` }]}>
             <Text style={[styles.initial, { color }]}>{entry.name.charAt(0).toUpperCase()}</Text>
-          )}
-        </View>
+          </View>
+        )}
         <View style={styles.flex}>
           <Text style={styles.cardName} numberOfLines={1}>
             {entry.name}
@@ -434,7 +429,7 @@ function LedgerCard({
         </View>
         {done ? (
           <View style={styles.pill}>
-            <Ionicons name="checkmark" size={16} color={Colors.green} />
+            {!isGoal && <Ionicons name="checkmark" size={16} color={Colors.green} />}
             <Text style={[styles.pillText, { color: Colors.green }]}>{isGoal ? 'Reached' : 'Settled'}</Text>
           </View>
         ) : (
@@ -444,7 +439,7 @@ function LedgerCard({
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={isGoal ? `Add money to ${entry.name}` : `Record payment for ${entry.name}`}>
-            <Ionicons name="add" size={16} color={Colors.purple} />
+            {!isGoal && <Ionicons name="add" size={16} color={Colors.purple} />}
             <Text style={styles.pillText}>{action}</Text>
           </Pressable>
         )}
@@ -815,29 +810,6 @@ const styles = StyleSheet.create({
   },
   addText: { color: '#fff', fontSize: 14, fontWeight: '600' },
 
-  summary: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 12,
-    borderRadius: 16,
-    paddingVertical: 16,
-    paddingHorizontal: 8,
-    backgroundColor: Colors.purple,
-    shadowColor: Colors.purple,
-    shadowOpacity: 0.35,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 8,
-  },
-  stat: { flex: 1, alignItems: 'center' },
-  statHead: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  statLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 11 },
-  statValue: { color: '#fff', fontSize: 14, fontWeight: '700', marginTop: 4 },
-  statDivider: {
-    width: 1,
-    height: 28,
-    backgroundColor: 'rgba(255,255,255,0.25)',
-  },
 
   segment: {
     flexDirection: 'row',

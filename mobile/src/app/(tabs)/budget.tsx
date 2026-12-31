@@ -5,11 +5,13 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AppIcon } from '@/components/app-icon';
 import { AuthButton, AuthField, InputRef } from '@/components/auth-form';
 import { EmptyState } from '@/components/empty-state';
 import { FormSheet, formStyles } from '@/components/form-sheet';
 import { Destination, MoveForm, MoveSource } from '@/components/move-form';
 import { Skeleton, SkeletonGroup } from '@/components/skeleton';
+import { SUMMARY_HEIGHT, SummaryCard } from '@/components/summary-card';
 import { Colors } from '@/constants/theme';
 import { api } from '@/utils/api';
 import { call } from '@/utils/authed-api';
@@ -62,7 +64,7 @@ const ICON_OPTIONS: { icon: IconName; color: string }[] = [
   { icon: 'card', color: '#2F80ED' },
   // Emergency fund.
   { icon: 'shield-checkmark', color: Colors.red },
-  { icon: 'flag', color: '#E0577A' },
+  { icon: 'trophy', color: '#E0577A' },
   // Phone and internet.
   { icon: 'wifi', color: '#1BA3B8' },
   { icon: 'home', color: '#C2793B' },
@@ -231,7 +233,7 @@ export default function BudgetScreen() {
       .map((g) => ({
         key: `goal:${g.id}`,
         label: g.name,
-        icon: 'flag' as const,
+        icon: 'trophy' as const,
         color: Colors.purple,
         room: round2(g.total - g.paid),
       })),
@@ -349,51 +351,29 @@ export default function BudgetScreen() {
         {budgets && (
           <>
             {/* Summary */}
-            <View style={styles.summary}>
-              <View style={styles.summaryTop}>
-                <View>
-                  <Text style={styles.summaryLabel}>Total Spent</Text>
-                  <Text style={styles.summaryAmount}>{formatNu(totalSpent)}</Text>
-                  <Text style={styles.summaryOf}>of {formatNu(available)} budget</Text>
-                </View>
-                <View style={styles.pctBadge}>
-                  <Text style={styles.pctText}>{usedPct}%</Text>
-                  <Text style={styles.pctSub}>used</Text>
-                </View>
-              </View>
-
-              <View style={styles.summaryBar}>
-                <View
-                  style={{
-                    width: `${Math.min(usedPct, 100)}%`,
-                    height: 8,
-                    borderRadius: 4,
-                    backgroundColor: usedPct >= 100 ? '#FF8A8F' : '#fff',
-                  }}
-                />
-              </View>
-
-              <View style={styles.summaryStats}>
-                <View style={styles.stat}>
-                  <Text style={styles.statLabel}>{left >= 0 ? 'Left to spend' : 'Over budget'}</Text>
-                  <Text style={styles.statValue}>{formatNu(Math.abs(left))}</Text>
-                </View>
-                <View style={styles.statDivider} />
-                <View style={styles.stat}>
-                  <Text style={styles.statLabel}>Daily allowance</Text>
-                  <Text style={styles.statValue}>{formatNu(perDay)}</Text>
-                </View>
-                <View style={styles.statDivider} />
-                <View style={styles.stat}>
-                  <Text style={styles.statLabel}>Days left</Text>
-                  <Text style={styles.statValue}>{daysLeft}</Text>
-                </View>
-              </View>
-            </View>
+            <SummaryCard
+              label="Total Spent"
+              amount={formatNu(totalSpent)}
+              sub={`of ${formatNu(available)} budget`}
+              badge={{ value: `${usedPct}%`, word: 'used' }}
+              progress={usedPct}
+              over={usedPct >= 100}
+              stats={[
+                {
+                  label: left >= 0 ? 'Left to spend' : 'Over budget',
+                  value: formatNu(Math.abs(left)),
+                },
+                { label: 'Daily allowance', value: formatNu(perDay) },
+                { label: 'Days left', value: String(daysLeft) },
+              ]}
+            />
 
             {/* Categories */}
             <View style={styles.sectionRow}>
-              <Text style={styles.sectionTitle}>Categories</Text>
+              <View>
+                <Text style={styles.sectionTitle}>Categories</Text>
+                <Text style={styles.sectionSub}>Your monthly limit for each, and what is left</Text>
+              </View>
             </View>
 
             {budgets.length === 0 && (
@@ -418,7 +398,7 @@ export default function BudgetScreen() {
                     accessibilityRole="button"
                     accessibilityLabel={`Edit ${b.name} budget`}>
                     <View style={[styles.itemIcon, { backgroundColor: `${b.color}22`, borderColor: `${b.color}33` }]}>
-                      <Ionicons name={b.icon} size={22} color={b.color} />
+                      <AppIcon name={b.icon} size={22} color={b.color} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.itemName} numberOfLines={1}>
@@ -466,7 +446,7 @@ export default function BudgetScreen() {
                     <View style={styles.itemTop}>
                       <View
                         style={[styles.itemIcon, { backgroundColor: `${b.color}22`, borderColor: `${b.color}33` }]}>
-                        <Ionicons name={b.icon} size={22} color={b.color} />
+                        <AppIcon name={b.icon} size={22} color={b.color} />
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.itemName} numberOfLines={1}>
@@ -515,7 +495,7 @@ export default function BudgetScreen() {
 function BudgetsSkeleton() {
   return (
     <SkeletonGroup label="Loading budgets">
-      <Skeleton height={140} radius={16} style={styles.skeletonSummary} />
+      <Skeleton height={SUMMARY_HEIGHT} radius={12} style={styles.skeletonSummary} />
       {[0, 1].map((i) => (
         <Skeleton key={i} height={136} radius={20} style={styles.skeletonItem} />
       ))}
@@ -636,7 +616,7 @@ function BudgetForm({
                         accessibilityRole="button"
                         accessibilityLabel={`${o.icon} icon`}
                         accessibilityState={{ selected: i === iconIdx }}>
-                        <Ionicons name={o.icon} size={24} color={o.color} />
+                        <AppIcon name={o.icon} size={24} color={o.color} />
                       </Pressable>
                     );
                   })}
@@ -714,47 +694,10 @@ const styles = StyleSheet.create({
   },
   addText: { color: '#fff', fontSize: 14, fontWeight: '600' },
 
-  summary: {
-    marginTop: 12,
-    borderRadius: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    backgroundColor: Colors.purple,
-    shadowColor: Colors.purple,
-    shadowOpacity: 0.35,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 8,
-  },
-  summaryTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  summaryLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 12 },
-  summaryAmount: { color: '#fff', fontSize: 22, fontWeight: '700', marginTop: 0 },
-  summaryOf: { color: 'rgba(255,255,255,0.75)', fontSize: 11, marginTop: 0 },
-  pctBadge: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pctText: { color: '#fff', fontSize: 14, fontWeight: '700' },
-  pctSub: { color: 'rgba(255,255,255,0.8)', fontSize: 9, marginTop: 0 },
-  summaryBar: {
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255,255,255,0.25)',
-    marginTop: 12,
-    overflow: 'hidden',
-  },
-  summaryStats: { flexDirection: 'row', marginTop: 12, alignItems: 'center' },
-  stat: { flex: 1, alignItems: 'center' },
-  statLabel: { color: 'rgba(255,255,255,0.75)', fontSize: 10 },
-  statValue: { color: '#fff', fontSize: 13, fontWeight: '600', marginTop: 0 },
-  statDivider: { width: 1, height: 24, backgroundColor: 'rgba(255,255,255,0.25)' },
 
   sectionRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 24, marginBottom: 12 },
   sectionTitle: { fontSize: 16, fontWeight: '700', color: Colors.text },
+  sectionSub: { fontSize: 12, lineHeight: 16, color: Colors.muted, marginTop: 4 },
 
   item: {
     backgroundColor: Colors.card,

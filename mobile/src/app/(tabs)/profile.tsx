@@ -7,15 +7,17 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Account, AccountsSection, AccountsSkeleton, NewAccount } from '@/components/accounts-section';
+import { AppIcon } from '@/components/app-icon';
 import { ProfileCover, ProfileCoverSkeleton } from '@/components/profile-cover';
 import { Skeleton, SkeletonGroup } from '@/components/skeleton';
 import { Colors } from '@/constants/theme';
 import { api, User } from '@/utils/api';
-import { confirm, notify } from '@/utils/confirm';
+import { notify } from '@/utils/confirm';
 import { daysBetween, startOfDay } from '@/utils/date';
 import { formatNu } from '@/utils/format';
 import { PhotoKind, pickPhoto } from '@/utils/photos';
-import { currentSession, forgetToken, rememberedToken, setSession } from '@/utils/session';
+import { confirmSignOut, signOut } from '@/utils/sign-out';
+import { currentSession, rememberedToken, setSession } from '@/utils/session';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -23,15 +25,6 @@ type IconName = ComponentProps<typeof Ionicons>['name'];
 function daysJoined(createdAt: string) {
   const joined = Date.parse(createdAt);
   return joined > 0 ? String(daysBetween(startOfDay(new Date(joined)), startOfDay(new Date())) + 1) : '—';
-}
-
-async function signOut() {
-  await forgetToken();
-  router.replace('/');
-}
-
-function confirmSignOut() {
-  confirm('Log out?', 'You will need your PIN to sign in again.', 'Log out', signOut);
 }
 
 function showAbout() {
@@ -101,7 +94,7 @@ function Row({
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={label}>
-        <Ionicons name={icon} size={24} color={tone} />
+        <AppIcon name={icon} size={24} color={tone} />
         <Text style={[styles.rowText, danger && { color: tone }]} numberOfLines={1}>
           {label}
         </Text>
@@ -307,9 +300,10 @@ export default function ProfileScreen() {
           <Text style={styles.sectionTitle} accessibilityRole="header">
             Settings
           </Text>
+          <Text style={styles.sectionSub}>Shortcuts, your PIN and app details</Text>
           <View style={styles.panel}>
             <Row icon="pie-chart-outline" label="Manage budgets" onPress={() => router.navigate('/budget')} first />
-            <Row icon="flag-outline" label="Goals & debts" onPress={() => router.navigate('/goals')} />
+            <Row icon="trophy-outline" label="Goals & debts" onPress={() => router.navigate('/goals')} />
           </View>
           <View style={[styles.panel, styles.group]}>
             {user && <Row icon="lock-closed-outline" label="Change PIN" onPress={changePin} first />}
@@ -352,7 +346,8 @@ const styles = StyleSheet.create({
   },
   errorText: { flex: 1, fontSize: 13, color: Colors.text },
   retry: { fontSize: 13, fontWeight: '700', color: Colors.purple },
-  sectionTitle: { marginTop: 28, marginBottom: 12, fontSize: 20, fontWeight: '700', color: Colors.text },
+  sectionTitle: { marginTop: 28, fontSize: 20, fontWeight: '700', color: Colors.text },
+  sectionSub: { marginTop: 4, marginBottom: 12, fontSize: 12, lineHeight: 16, color: Colors.muted },
   panel: {
     paddingHorizontal: 16,
     borderRadius: 16,

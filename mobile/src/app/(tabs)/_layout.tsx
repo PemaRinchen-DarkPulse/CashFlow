@@ -41,6 +41,8 @@ export default function TabsLayout() {
   return (
     <View style={{ flex: 1, backgroundColor: Colors.bg }}>
       <Tabs
+        // The device's back button returns to the page you came from, not always to Home.
+        backBehavior="history"
         screenOptions={{
           headerShown: false,
           // No grey press circle on Android: the purple icon already shows which tab is selected.
@@ -64,6 +66,11 @@ export default function TabsLayout() {
         />
         <Tabs.Screen name="goals" options={{ title: 'Ledger', tabBarIcon: tabIcon('wallet-outline', 'wallet') }} />
         <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: tabIcon('person-outline', 'person') }} />
+        {/* Opened from the side menu: they keep the dock, with no tab of their own in it. */}
+        <Tabs.Screen name="shopping-list" options={{ href: null }} />
+        <Tabs.Screen name="emergency-fund" options={{ href: null }} />
+        <Tabs.Screen name="personal-saving" options={{ href: null }} />
+        <Tabs.Screen name="family-support" options={{ href: null }} />
       </Tabs>
     </View>
   );

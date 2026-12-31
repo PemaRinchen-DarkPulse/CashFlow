@@ -1,86 +1,127 @@
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { Href, router } from 'expo-router';
 import { ComponentProps } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { SideDrawer } from '@/components/side-drawer';
 import { Colors } from '@/constants/theme';
+import { currentSession } from '@/utils/session';
+import { confirmSignOut } from '@/utils/sign-out';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 type Item = { href: Href; label: string; icon: IconName; color: string };
 
-const FUNDS: Item[] = [
+const ITEMS: Item[] = [
+  { href: '/shopping-list', label: 'Shopping list', icon: 'cart', color: Colors.green },
   { href: '/emergency-fund', label: 'Emergency fund', icon: 'shield-checkmark', color: Colors.green },
   { href: '/personal-saving', label: 'Personal saving', icon: 'wallet', color: Colors.purple },
   { href: '/family-support', label: 'Family support', icon: 'people', color: Colors.pink },
 ];
 
-const LISTS: Item[] = [{ href: '/shopping-list', label: 'Shopping list', icon: 'cart', color: Colors.green }];
-
-const PAGES: Item[] = [
-  { href: '/budget', label: 'Budget', icon: 'pie-chart', color: Colors.orange },
-  { href: '/transaction', label: 'Transactions', icon: 'swap-horizontal', color: Colors.pink },
-  { href: '/goals', label: 'Ledger', icon: 'wallet', color: Colors.lightPurple },
-];
-
-/** The menu behind the hamburger: the shopping list, the funds, and a way to the main pages. */
+/** The menu behind the hamburger: the shopping list and the funds, with Log out at the bottom. */
 export function AppDrawer({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const go = (href: Href) => {
     onClose();
     router.navigate(href);
   };
 
+  // The question waits for the menu to slide shut: iOS cannot open one pop-up while another is closing.
+  const logOut = () => {
+    onClose();
+    setTimeout(confirmSignOut, 300);
+  };
+
+  const user = currentSession()?.user;
+
   return (
     <SideDrawer visible={visible} onClose={onClose}>
       <View style={styles.body}>
-        <Section title="Lists" items={LISTS} onPress={go} />
-        <Section title="Funds" items={FUNDS} onPress={go} />
-        <Section title="Go to" items={PAGES} onPress={go} />
-      </View>
-    </SideDrawer>
-  );
-}
+        {/* Whose menu this is; touching it opens the profile. */}
+        <Pressable
+          style={({ pressed }) => [styles.who, pressed && styles.pressed]}
+          onPress={() => go('/profile')}
+          accessibilityRole="button"
+          accessibilityLabel="Open your profile">
+          <View style={styles.avatar}>
+            {user?.avatar ? (
+              <Image source={{ uri: user.avatar }} style={styles.avatarImage} contentFit="cover" />
+            ) : (
+              <Ionicons name="person" size={24} color="#fff" />
+            )}
+          </View>
+          <View style={styles.whoText}>
+            <Text style={styles.name} numberOfLines={1}>
+              {user?.name ?? 'Your profile'}
+            </Text>
+            {!!user?.email && (
+              <Text style={styles.email} numberOfLines={1}>
+                {user.email}
+              </Text>
+            )}
+          </View>
+        </Pressable>
 
-function Section({ title, items, onPress }: { title: string; items: Item[]; onPress: (href: Href) => void }) {
-  return (
-    <View>
-      <Text style={styles.sectionTitle} accessibilityRole="header">
-        {title}
-      </Text>
-      <View style={styles.panel}>
-        {items.map((item, i) => (
+        {ITEMS.map((item) => (
           <Pressable
             key={item.label}
-            style={({ pressed }) => [styles.row, i > 0 && styles.divider, pressed && styles.pressed]}
-            onPress={() => onPress(item.href)}
+            style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+            onPress={() => go(item.href)}
             accessibilityRole="button"
             accessibilityLabel={item.label}>
             <View style={[styles.tile, { backgroundColor: `${item.color}22` }]}>
               <Ionicons name={item.icon} size={20} color={item.color} />
             </View>
             <Text style={styles.rowText}>{item.label}</Text>
-            <Ionicons name="chevron-forward" size={16} color={Colors.muted} />
           </Pressable>
         ))}
+
+        <View style={styles.foot}>
+          <Pressable
+            style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+            onPress={logOut}
+            accessibilityRole="button"
+            accessibilityLabel="Log out">
+            <View style={[styles.tile, { backgroundColor: `${Colors.red}22` }]}>
+              <Ionicons name="log-out-outline" size={20} color={Colors.red} />
+            </View>
+            <Text style={[styles.rowText, { color: Colors.red }]}>Log out</Text>
+          </Pressable>
+        </View>
       </View>
-    </View>
+    </SideDrawer>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { paddingHorizontal: 16, gap: 24 },
-  pressed: { opacity: 0.7 },
-
-  sectionTitle: { fontSize: 15, fontWeight: '700', color: Colors.text, marginBottom: 12 },
-  panel: {
-    borderRadius: 12,
-    backgroundColor: Colors.card,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingHorizontal: 16,
+  body: { flexGrow: 1, paddingHorizontal: 16, gap: 8 },
+  who: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 8,
+    paddingBottom: 16,
+    marginBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
   },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
-  divider: { borderTopWidth: 1, borderTopColor: Colors.border },
-  tile: { width: 40, height: 40, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  rowText: { flex: 1, fontSize: 15, fontWeight: '600', color: Colors.text },
+  avatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: Colors.lightPurple,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarImage: { width: '100%', height: '100%' },
+  whoText: { flex: 1 },
+  name: { fontSize: 16, lineHeight: 20, fontWeight: '700', color: Colors.text },
+  email: { fontSize: 12, lineHeight: 16, color: Colors.muted },
+  // Takes up the spare height, which holds Log out at the bottom of the menu.
+  foot: { marginTop: 'auto', paddingTop: 8, borderTopWidth: 1, borderTopColor: Colors.border },
+  pressed: { opacity: 0.7 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 56, paddingHorizontal: 8 },
+  tile: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  rowText: { flex: 1, fontSize: 16, fontWeight: '600', color: Colors.text },
 });

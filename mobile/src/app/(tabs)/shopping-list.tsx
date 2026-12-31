@@ -9,6 +9,7 @@ import { EmptyState } from '@/components/empty-state';
 import { FormSheet, formStyles } from '@/components/form-sheet';
 import { BANK_COLOR, Choice, PickRow } from '@/components/pick-row';
 import { Skeleton, SkeletonGroup } from '@/components/skeleton';
+import { SUMMARY_HEIGHT, SummaryCard } from '@/components/summary-card';
 import { Colors } from '@/constants/theme';
 import { call, isSessionError } from '@/utils/authed-api';
 import { confirm } from '@/utils/confirm';
@@ -75,8 +76,6 @@ export default function ShoppingListScreen() {
       // eslint-disable-next-line react-hooks/exhaustive-deps -- attempt re-runs this for "Try again"
     }, [attempt]),
   );
-
-  const back = () => (router.canGoBack() ? router.back() : router.replace('/home'));
 
   const retry = () => {
     setError(null);
@@ -178,36 +177,39 @@ export default function ShoppingListScreen() {
     return at.getFullYear() === now.getFullYear() && at.getMonth() === now.getMonth();
   });
 
+  // There is no bin on the rows, so deleting asks first: a long press is easy to make by accident.
+  const askRemove = (item: Item) =>
+    confirm('Delete item?', `${item.name} leaves your list.`, 'Delete', () => remove(item.id));
+
+  // One white sheet, a line for each item.
   const rows = (list: Item[]) => (
-    <View style={styles.panel}>
+    <View style={styles.sheet}>
       {list.map((item, i) => (
-        <View key={item.id} style={[styles.row, i > 0 && styles.divider]}>
-          <Pressable
-            style={({ pressed }) => [styles.tick, pressed && styles.pressed]}
-            onPress={() => (item.done ? undoPayment(item) : openPayment(item))}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: item.done }}
-            accessibilityLabel={item.quantity ? `${item.name}, ${item.quantity}` : item.name}>
-            <Ionicons
-              name={item.done ? 'checkmark-circle' : 'ellipse-outline'}
-              size={24}
-              color={item.done ? Colors.green : Colors.inactive}
-            />
-            <View style={styles.label}>
-              <Text style={[styles.name, item.done && styles.nameDone]}>{item.name}</Text>
-              {!!item.quantity && <Text style={styles.quantity}>Qty: {item.quantity}</Text>}
-            </View>
-          </Pressable>
-          {item.price !== null && <Text style={styles.price}>{money(item.price)}</Text>}
-          <Pressable
-            style={({ pressed }) => pressed && styles.pressed}
-            onPress={() => remove(item.id)}
-            hitSlop={12}
-            accessibilityRole="button"
-            accessibilityLabel={`Remove ${item.name}`}>
-            <Ionicons name="trash-outline" size={20} color={Colors.muted} />
-          </Pressable>
-        </View>
+        <Pressable
+          key={item.id}
+          style={({ pressed }) => [styles.row, i > 0 && styles.divider, pressed && styles.pressed]}
+          onPress={() => (item.done ? undoPayment(item) : openPayment(item))}
+          onLongPress={() => askRemove(item)}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: item.done }}
+          accessibilityLabel={[item.name, item.quantity, item.price !== null && money(item.price)]
+            .filter(Boolean)
+            .join(', ')}
+          accessibilityActions={[{ name: 'delete', label: 'Delete' }]}
+          onAccessibilityAction={(e) => e.nativeEvent.actionName === 'delete' && askRemove(item)}>
+          <Ionicons
+            name={item.done ? 'checkmark-circle' : 'ellipse-outline'}
+            size={24}
+            color={item.done ? Colors.green : Colors.inactive}
+          />
+          <Text style={[styles.name, item.done && styles.nameDone]} numberOfLines={2}>
+            {item.name}
+          </Text>
+          <View style={styles.end}>
+            {item.price !== null && <Text style={styles.price}>{money(item.price)}</Text>}
+            {!!item.quantity && <Text style={styles.quantity}>{item.quantity}</Text>}
+          </View>
+        </Pressable>
       ))}
     </View>
   );
@@ -223,52 +225,31 @@ export default function ShoppingListScreen() {
             <Text style={styles.subtitle}>Things you want to buy</Text>
           </View>
           <Pressable
-            style={({ pressed }) => [styles.back, pressed && styles.pressed]}
-            onPress={back}
-            hitSlop={8}
+            style={[styles.addBtn, items === null && styles.disabled]}
+            onPress={openAdd}
+            // Adding to a list that has not loaded would hide what is already there.
+            disabled={items === null}
             accessibilityRole="button"
-            accessibilityLabel="Go back">
-            <Ionicons name="arrow-back" size={24} color={Colors.text} />
+            accessibilityLabel="Add item"
+            accessibilityState={{ disabled: items === null }}>
+            <Ionicons name="add" size={20} color="#fff" />
+            <Text style={styles.addText}>Add</Text>
           </Pressable>
         </View>
 
         {items !== null && (
-          <View style={styles.summary}>
-            <View style={styles.summaryTop}>
-              <View style={styles.figure}>
-                <Text style={styles.summaryLabel}>Spent this month</Text>
-                <Text style={styles.summaryAmount} numberOfLines={1} adjustsFontSizeToFit>
-                  {money(total(thisMonth))}
-                </Text>
-                <Text style={styles.summaryOf}>of {money(total(items))} spent in total</Text>
-              </View>
-              <View style={styles.pctBadge}>
-                <Text style={styles.pctText}>{boughtPct}%</Text>
-                <Text style={styles.pctSub}>bought</Text>
-              </View>
-            </View>
-
-            <View style={styles.summaryBar}>
-              <View style={[styles.summaryFill, { width: `${boughtPct}%` }]} />
-            </View>
-
-            <View style={styles.summaryStats}>
-              <View style={styles.stat}>
-                <Text style={styles.statLabel}>To buy</Text>
-                <Text style={styles.statValue}>{toBuy.length}</Text>
-              </View>
-              <View style={styles.statDivider} />
-              <View style={styles.stat}>
-                <Text style={styles.statLabel}>Bought</Text>
-                <Text style={styles.statValue}>{bought.length}</Text>
-              </View>
-              <View style={styles.statDivider} />
-              <View style={styles.stat}>
-                <Text style={styles.statLabel}>On this list</Text>
-                <Text style={styles.statValue}>{money(total(bought))}</Text>
-              </View>
-            </View>
-          </View>
+          <SummaryCard
+            label="Spent this month"
+            amount={money(total(thisMonth))}
+            sub={`of ${money(total(items))} spent in total`}
+            badge={{ value: `${boughtPct}%`, word: 'bought' }}
+            progress={boughtPct}
+            stats={[
+              { label: 'To buy', value: String(toBuy.length) },
+              { label: 'Bought', value: String(bought.length) },
+              { label: 'On this list', value: money(total(bought)) },
+            ]}
+          />
         )}
 
         {error && (
@@ -285,7 +266,7 @@ export default function ShoppingListScreen() {
 
         {items === null && !error && (
           <SkeletonGroup label="Loading your shopping list">
-            <Skeleton height={168} radius={16} style={styles.block} />
+            <Skeleton height={SUMMARY_HEIGHT} radius={12} style={styles.block} />
           </SkeletonGroup>
         )}
 
@@ -301,17 +282,7 @@ export default function ShoppingListScreen() {
           </View>
         )}
 
-        {listed.length > 0 && (
-          <View style={styles.sectionRow}>
-            <Text style={styles.sectionTitle} accessibilityRole="header">
-              Items
-            </Text>
-            <Pressable style={styles.addBtn} onPress={openAdd} accessibilityRole="button" accessibilityLabel="Add item">
-              <Ionicons name="add" size={20} color="#fff" />
-              <Text style={styles.addText}>Add</Text>
-            </Pressable>
-          </View>
-        )}
+        {listed.length > 0 && <Text style={styles.hint}>Tap to mark as bought. Press and hold to delete.</Text>}
 
         {toBuy.length > 0 && rows(toBuy)}
 
@@ -416,62 +387,13 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.bg },
   scroll: { paddingHorizontal: 20, paddingBottom: 24 },
   pressed: { opacity: 0.6 },
+  disabled: { opacity: 0.4 },
 
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12 },
   heading: { flex: 1 },
-  back: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.card,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
   title: { fontSize: 26, fontWeight: '700', color: Colors.text },
   subtitle: { fontSize: 13, color: Colors.muted },
 
-  summary: {
-    marginTop: 12,
-    borderRadius: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    backgroundColor: Colors.purple,
-    shadowColor: Colors.purple,
-    shadowOpacity: 0.35,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 8,
-  },
-  summaryTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 },
-  figure: { flex: 1 },
-  summaryLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 12 },
-  summaryAmount: { color: '#fff', fontSize: 22, fontWeight: '700' },
-  summaryOf: { color: 'rgba(255,255,255,0.75)', fontSize: 11 },
-  pctBadge: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pctText: { color: '#fff', fontSize: 14, fontWeight: '700' },
-  pctSub: { color: 'rgba(255,255,255,0.8)', fontSize: 9 },
-  summaryBar: {
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255,255,255,0.25)',
-    marginTop: 12,
-    overflow: 'hidden',
-  },
-  summaryFill: { height: 8, borderRadius: 4, backgroundColor: '#fff' },
-  summaryStats: { flexDirection: 'row', marginTop: 12, alignItems: 'center' },
-  stat: { flex: 1, alignItems: 'center' },
-  statLabel: { color: 'rgba(255,255,255,0.75)', fontSize: 10 },
-  statValue: { color: '#fff', fontSize: 13, fontWeight: '600' },
-  statDivider: { width: 1, height: 24, backgroundColor: 'rgba(255,255,255,0.25)' },
   price: { fontSize: 13, fontWeight: '700', color: Colors.text },
 
   addBtn: {
@@ -492,13 +414,6 @@ const styles = StyleSheet.create({
   link: { fontSize: 13, fontWeight: '700', color: Colors.purple },
 
   block: { marginTop: 16 },
-  sectionRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 24,
-    marginBottom: 12,
-  },
   boughtHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -506,19 +421,19 @@ const styles = StyleSheet.create({
     marginTop: 24,
     marginBottom: 12,
   },
-  sectionTitle: { fontSize: 15, fontWeight: '700', color: Colors.text },
-  panel: {
+  sectionTitle: { fontSize: 16, fontWeight: '700', color: Colors.text },
+  hint: { marginTop: 16, marginBottom: 8, fontSize: 12, lineHeight: 16, color: Colors.muted },
+  sheet: {
     paddingHorizontal: 16,
-    borderRadius: 16,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.card,
   },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 8 },
   divider: { borderTopWidth: 1, borderTopColor: Colors.border },
-  tick: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 16 },
-  label: { flex: 1 },
-  name: { fontSize: 15, color: Colors.text },
-  quantity: { fontSize: 12, color: Colors.muted },
+  name: { flex: 1, fontSize: 16, lineHeight: 20, color: Colors.text },
   nameDone: { color: Colors.muted, textDecorationLine: 'line-through' },
+  end: { alignItems: 'flex-end', maxWidth: 120 },
+  quantity: { fontSize: 12, lineHeight: 16, color: Colors.muted, textAlign: 'right' },
 });

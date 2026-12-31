@@ -1,11 +1,11 @@
-import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { AuthButton, AuthField, authStyles, GoogleOption, InputRef, useBusy } from '@/components/auth-form';
-import { AuthShell } from '@/components/auth-shell';
-import { CODE_LENGTH, CodeInput, PIN_LENGTH, PinField } from '@/components/code-input';
+import { AuthButton, authStyles, GoogleOption, InputRef, useBusy } from '@/components/auth-form';
+import { authLook, AuthLayout } from '@/components/auth-layout';
+import { CODE_LENGTH, CodeInput, PIN_LENGTH } from '@/components/code-input';
+import { FloatingField, FloatingPin } from '@/components/floating-field';
 import { Colors } from '@/constants/theme';
 import { api, Session } from '@/utils/api';
 import { maskEmail } from '@/utils/format';
@@ -137,7 +137,11 @@ export default function SignUpScreen() {
   };
 
   return (
-    <AuthShell>
+    <AuthLayout
+      compact
+      question="Already registered?"
+      link="Log in"
+      onLink={() => (router.canGoBack() ? router.back() : router.replace('/'))}>
       <View
         style={styles.progress}
         accessible
@@ -151,10 +155,9 @@ export default function SignUpScreen() {
 
       {step === 'details' && (
         <>
-          <AuthField
+          <FloatingField
             ref={nameRef}
-            label="Name"
-            placeholder="Enter your full name"
+            label="Full name"
             value={name}
             onChangeText={(value) => {
               setName(value);
@@ -163,14 +166,12 @@ export default function SignUpScreen() {
             error={errors.name}
             maxLength={80}
             autoCapitalize="words"
-            autoComplete="name"
             returnKeyType="next"
             onSubmitEditing={() => emailRef.current?.focus()}
           />
-          <AuthField
+          <FloatingField
             ref={emailRef}
-            label="Email"
-            placeholder="Enter your email address"
+            label="Email address"
             value={email}
             onChangeText={(value) => {
               setEmail(value);
@@ -179,12 +180,16 @@ export default function SignUpScreen() {
             error={errors.email}
             keyboardType="email-address"
             autoCapitalize="none"
-            autoComplete="email"
             returnKeyType="go"
             onSubmitEditing={register}
           />
-          <AuthButton label="Register" onPress={register} busy={busy} />
-          <GoogleOption label="Sign up with Google" onPress={() => setNotice('Google sign-up is not connected yet.')} />
+          <AuthButton label="Register" onPress={register} busy={busy} style={authLook.button} textStyle={authLook.buttonText} />
+          <GoogleOption
+            label="Sign up with Google"
+            style={[authLook.button, authLook.google]}
+            textStyle={[authLook.buttonText, authLook.googleText]}
+            onPress={() => setNotice('Google sign-up is not connected yet.')}
+          />
         </>
       )}
 
@@ -195,6 +200,7 @@ export default function SignUpScreen() {
             <Text style={styles.strong}>{maskEmail(email.trim())}</Text>
           </Text>
           <CodeInput
+            fill
             value={code}
             invalid={!!errors.code}
             onChange={(value) => {
@@ -209,7 +215,7 @@ export default function SignUpScreen() {
             </Text>
           )}
 
-          <AuthButton label="Verify" onPress={() => verify(code)} style={styles.verify} busy={busy} />
+          <AuthButton label="Verify" onPress={() => verify(code)} style={[authLook.button, styles.verify]} textStyle={authLook.buttonText} busy={busy} />
 
           <View style={authStyles.linkRow}>
             <Text style={authStyles.text}>Didn&apos;t get the code?</Text>
@@ -239,58 +245,48 @@ export default function SignUpScreen() {
       {step === 'pin' && (
         <>
           <View style={styles.verified}>
-            <Ionicons name="checkmark-circle" size={18} color={Colors.green} />
             <Text style={styles.verifiedText}>Email verified</Text>
           </View>
-          <PinField
+          <FloatingPin
             label="PIN"
             autoFocus
-            inputRef={pinRef}
+            ref={pinRef}
             value={pin}
             error={errors.pin}
-            onChange={(value) => {
+            onChangeText={(value) => {
               setPin(value);
               clearError('pin');
               if (value.length === PIN_LENGTH) confirmRef.current?.focus();
             }}
           />
-          <PinField
+          <FloatingPin
             label="Confirm PIN"
-            inputRef={confirmRef}
+            ref={confirmRef}
             value={confirm}
             error={errors.confirm}
-            onChange={(value) => {
+            onChangeText={(value) => {
               setConfirm(value);
               clearError('confirm');
             }}
           />
-          <AuthButton label="Create account" onPress={createAccount} busy={busy} />
+          <AuthButton label="Create account" onPress={createAccount} busy={busy} style={authLook.button} textStyle={authLook.buttonText} />
         </>
       )}
 
-      <View style={authStyles.linkRow}>
-        <Text style={authStyles.text}>Already registered?</Text>
-        <Pressable
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
-          hitSlop={12}
-          accessibilityRole="button">
-          <Text style={authStyles.link}>Log in</Text>
-        </Pressable>
-      </View>
-    </AuthShell>
+    </AuthLayout>
   );
 }
 
 const styles = StyleSheet.create({
-  progress: { flexDirection: 'row', justifyContent: 'center', gap: 6, marginBottom: 16 },
-  bar: { width: 32, height: 4, borderRadius: 2, backgroundColor: Colors.inactive, opacity: 0.45 },
+  progress: { flexDirection: 'row', justifyContent: 'center', gap: 8, marginBottom: 12 },
+  bar: { width: 32, height: 4, borderRadius: 4, backgroundColor: Colors.inactive, opacity: 0.45 },
   barOn: { backgroundColor: Colors.purple, opacity: 1 },
-  intro: { marginTop: -12, marginBottom: 12, textAlign: 'center', fontSize: 14, lineHeight: 20, color: Colors.text },
+  intro: { marginTop: -8, marginBottom: 12, textAlign: 'center', fontSize: 14, lineHeight: 20, color: Colors.text },
   strong: { fontWeight: '700' },
   codeError: { marginTop: 8, textAlign: 'center', fontSize: 12, lineHeight: 16, color: Colors.red },
-  verify: { marginTop: 20 },
+  verify: { marginTop: 16 },
   muted: { color: Colors.muted },
   changeEmail: { alignSelf: 'center', marginTop: 12 },
-  verified: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: -12, marginBottom: 16 },
+  verified: { alignItems: 'center', marginTop: -8, marginBottom: 16 },
   verifiedText: { fontSize: 13, fontWeight: '600', color: Colors.green },
 });
