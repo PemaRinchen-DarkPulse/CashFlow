@@ -1,13 +1,19 @@
 const express = require('express');
 const { ApiError, invalid } = require('../errors');
-const { readBody, requiredText, totalMinor, fromMinor, toMinor, changeAmounts, exceeded } = require('../validate');
+const {
+  readBody, requiredText, totalMinor, fromMinor, toMinor, changeAmounts, exceeded, blankToNull, isDay,
+} = require('../validate');
 const { col, owned, long, insert, requireUser, listMine, checkLimit, exists } = require('../db');
 
 const MAX_DEBTS = 200;
 const MAX_NAME = 40;
 const MAX_NOTE = 120;
+const { budgetLeftMinor } = require('../budget-left');
+/** A payment filed under a budget is a transaction, so its limits apply. */
+const { MAX_TRANSACTIONS, MAX_TITLE } = require('./transactions');
 const SHAPE = {
   direction: 'string', name: 'string', total: 'number', paid: 'number', note: 'string', accountId: 'string',
+  budgetId: 'string', date: 'string',
 };
 
 /** "owe" when the user has to pay it back, "owed" when it is owed to them. */
@@ -66,7 +72,8 @@ module.exports = ({ db }) => {
   /**
    * A left out field stays as it was, and an empty `note` clears it. `paid` is the new running total
    * rather than an amount to add, so a request that arrives twice counts once. `accountId` names the
-   * bank account a repayment came out of or went into.
+   * bank account a repayment came out of or went into. `budgetId` files the repayment of money the user
+   * owes as an expense dated `date`, so the budget goes down with it; it is ignored on money owed to them.
    */
   router.patch('/api/debts/:id', async (req, res) => {
     const body = readBody(req, SHAPE);
@@ -87,12 +94,19 @@ module.exports = ({ db }) => {
       throw invalid('nothing_to_change', 'Send a direction, name, total, paid or note to change');
     }
 
-    const accountId = (body.accountId ?? '').trim();
+    const accountId = blankToNull(body.accountId);
+    const budgetId = blankToNull(body.budgetId);
+    if (body.date !== null && !isDay(body.date)) throw invalid('invalid_date', 'Pick a valid date');
     let before = null;
     let paid = 0;
-    if (body.paid !== null && accountId) {
-      if (!(await exists(db, 'accounts', owned(accountId, req.userId)))) {
+    let expense = null;
+    if (body.paid !== null && (accountId || budgetId)) {
+      if (accountId && !(await exists(db, 'accounts', owned(accountId, req.userId)))) {
         throw invalid('account_not_found', 'That account no longer exists');
+      }
+      const budget = budgetId ? await col(db, 'budgets').findOne(owned(budgetId, req.userId)) : null;
+      if (budgetId && !budget) {
+        throw invalid('budget_not_found', 'That budget no longer exists');
       }
       before = await debts.findOne(owned(id, req.userId));
       if (!before) throw notFound();
@@ -100,7 +114,23 @@ module.exports = ({ db }) => {
       paid = toMinor(body.paid);
       const repaid = paid - before.paidMinor;
       const direction = body.direction ?? before.direction;
-      update.$inc = { [`accountMoves.${accountId}`]: long(direction === 'owe' ? -repaid : repaid) };
+      if (budgetId && direction === 'owe' && repaid > 0) {
+        await checkLimit(db, 'transactions', req.userId, MAX_TRANSACTIONS, 'too_many_transactions',
+          `You can keep up to ${MAX_TRANSACTIONS} transactions`);
+        const date = body.date ?? new Date().toISOString().slice(0, 10);
+        if (repaid > (await budgetLeftMinor(db, budget, date.slice(0, 7), req.userId))) {
+          throw new ApiError(409, 'not_enough_left', 'That is more than the budget has left');
+        }
+        // The expense takes the money from the account too, so it is not also moved on the debt.
+        expense = {
+          userId: req.userId, type: 'expense',
+          title: `Paid ${body.name?.trim() || before.name}`.slice(0, MAX_TITLE).trim(),
+          amountMinor: long(repaid), category: null, date,
+          budgetId, accountId, debtId: id, createdAt: new Date(), counted: true,
+        };
+      } else if (accountId) {
+        update.$inc = { [`accountMoves.${accountId}`]: long(direction === 'owe' ? -repaid : repaid) };
+      }
       // Only if nobody else has recorded a payment since it was read, so none is counted twice.
       filter.paidMinor = before.paidMinor;
     }
@@ -113,6 +143,14 @@ module.exports = ({ db }) => {
       }
       // Either there is no such record, or the amounts would not have agreed.
       throw there ? exceeded() : notFound();
+    }
+    if (expense) {
+      try {
+        await insert(db, 'transactions', expense);
+      } catch (error) {
+        await debts.updateOne(owned(id, req.userId), { $set: { paidMinor: long(before.paidMinor) } });
+        throw error;
+      }
     }
     res.json({ debt: present(updated) });
   });

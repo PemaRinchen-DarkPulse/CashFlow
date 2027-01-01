@@ -15,7 +15,7 @@ import { SUMMARY_HEIGHT, SummaryCard } from '@/components/summary-card';
 import { Colors } from '@/constants/theme';
 import { api } from '@/utils/api';
 import { call } from '@/utils/authed-api';
-import { confirm, notify } from '@/utils/confirm';
+import { confirm } from '@/utils/confirm';
 import { addMonths, toIsoDay } from '@/utils/date';
 import { formatNu } from '@/utils/format';
 import { isFundName } from '@/utils/funds';
@@ -200,7 +200,7 @@ export default function BudgetScreen() {
   const usedPct = available > 0 ? Math.round((totalSpent / available) * 100) : 0;
   const perDay = left > 0 ? left / daysLeft : 0;
 
-  // Budgets that still have, or have already moved, some of last month's money. A fund keeps its own.
+  // Budgets that still have some of last month's money. A fund keeps its own.
   const lastSpent = spentIn(lastMonth, spending);
   const lastLeftovers = (budgets ?? [])
     .filter((b) => !isFundName(b.name))
@@ -210,13 +210,8 @@ export default function BudgetScreen() {
       left: round2(
         b.limit + movedIn(moves, b.id, lastMonth) - movedOut(moves, b.id, lastMonth) - (lastSpent[b.id] ?? 0),
       ),
-      moved: moves.filter((m) => m.fromBudgetId === b.id && m.fromMonth === lastMonth),
     }))
-    .filter((row) => row.left > 0 || row.moved.length > 0);
-
-  const nameOf = (m: Move) =>
-    (m.toGoalId ? goals?.find((g) => g.id === m.toGoalId)?.name : budgets?.find((b) => b.id === m.toBudgetId)?.name) ??
-    (m.toGoalId ? 'a goal' : 'a deleted budget');
+    .filter((row) => row.left > 0);
 
   const openMove = (b: Budget, month: string, available: number) => {
     setSource({ budgetId: b.id, name: b.name, month, left: available });
@@ -238,22 +233,6 @@ export default function BudgetScreen() {
         room: round2(g.total - g.paid),
       })),
   ];
-
-  const undo = (m: Move) =>
-    confirm('Undo move', `Take ${money(m.amount)} back from ${nameOf(m)}?`, 'Undo', async () => {
-      const result = await call<null>(`/api/moves/${m.id}`, { method: 'DELETE' });
-      if (!result.ok && result.code !== 'move_not_found') return notify('Could not undo', result.message);
-      setAttempt((n) => n + 1);
-    });
-
-  const moveLine = (m: Move, text: string) => (
-    <View key={m.id} style={styles.moveLine}>
-      <Text style={[styles.itemSub, styles.moveText]}>{text}</Text>
-      <Pressable onPress={() => undo(m)} hitSlop={12} accessibilityRole="button" accessibilityLabel={`Undo: ${text}`}>
-        <Text style={styles.moveBtnText}>Undo</Text>
-      </Pressable>
-    </View>
-  );
 
   const moveButton = (name: string, onPress: () => void) => (
     <Pressable
@@ -388,7 +367,10 @@ export default function BudgetScreen() {
 
             {budgets.map((b) => {
               const { has, left: remaining } = figuresOf(b);
-              const pct = has > 0 ? Math.round((b.spent / has) * 100) : 0;
+              // Money moved away is no longer part of this month's budget.
+              const out = movedOut(moves, b.id, thisMonth);
+              const total = round2(has - out);
+              const pct = total > 0 ? Math.round((b.spent / total) * 100) : out > 0 ? 100 : 0;
               const color = statusColor(pct, b.color);
               return (
                 <Pressable key={b.id} style={styles.item} onPress={() => openEdit(b)} accessible={false}>
@@ -415,23 +397,12 @@ export default function BudgetScreen() {
                     <View style={{ flex: 1 }}>
                       <Text style={styles.itemSpent}>{formatNu(b.spent)}</Text>
                       <Text style={[styles.itemSub, remaining < 0 && { color: Colors.red }]}>
-                        of {money(has)} ·{' '}
+                        of {money(total)} ·{' '}
                         {remaining >= 0 ? `${money(remaining)} left` : `over by ${money(-remaining)}`}
                       </Text>
                     </View>
                     {remaining > 0 && moveButton(b.name, () => openMove(b, thisMonth, remaining))}
                   </View>
-                  {moves
-                    .filter((m) => m.toBudgetId === b.id && m.toMonth === thisMonth)
-                    .map((m) =>
-                      moveLine(
-                        m,
-                        `${money(m.amount)} moved in from ${budgets.find((x) => x.id === m.fromBudgetId)?.name ?? 'a deleted budget'}`,
-                      ),
-                    )}
-                  {moves
-                    .filter((m) => m.fromBudgetId === b.id && m.fromMonth === thisMonth)
-                    .map((m) => moveLine(m, `${money(m.amount)} moved to ${nameOf(m)}`))}
                 </Pressable>
               );
             })}
@@ -441,7 +412,7 @@ export default function BudgetScreen() {
                 <View style={styles.sectionRow}>
                   <Text style={styles.sectionTitle}>Left over from {MONTHS[(now.getMonth() + 11) % 12]}</Text>
                 </View>
-                {lastLeftovers.map(({ budget: b, left: available, moved }) => (
+                {lastLeftovers.map(({ budget: b, left: available }) => (
                   <View key={b.id} style={styles.item}>
                     <View style={styles.itemTop}>
                       <View
@@ -452,11 +423,10 @@ export default function BudgetScreen() {
                         <Text style={styles.itemName} numberOfLines={1}>
                           {b.name}
                         </Text>
-                        <Text style={styles.itemSub}>{money(Math.max(available, 0))} left</Text>
+                        <Text style={styles.itemSub}>{money(available)} left</Text>
                       </View>
-                      {available > 0 && moveButton(b.name, () => openMove(b, lastMonth, available))}
+                      {moveButton(b.name, () => openMove(b, lastMonth, available))}
                     </View>
-                    {moved.map((m) => moveLine(m, `${money(m.amount)} moved to ${nameOf(m)}`))}
                   </View>
                 ))}
               </>
@@ -727,8 +697,6 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.tint,
   },
   moveBtnText: { color: Colors.purple, fontWeight: '600', fontSize: 13 },
-  moveLine: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  moveText: { flex: 1 },
   track: { backgroundColor: Colors.track, overflow: 'hidden' },
 
   // Matches the label and spacing of AuthField, which the other boxes in the form use.

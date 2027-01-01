@@ -1,7 +1,7 @@
 const express = require('express');
 const { ApiError, invalid } = require('../errors');
 const { readBody, requiredText, totalMinor, fromMinor, blankToNull, isDay } = require('../validate');
-const { col, owned, long, insert, requireUser, listMine, checkLimit, removeMine, exists } = require('../db');
+const { col, owned, long, insert, requireUser, listMine, checkLimit, exists } = require('../db');
 
 /** Far above what a person logs in years, and low enough that the whole list still fits one answer. */
 const MAX_TRANSACTIONS = 20_000;
@@ -127,6 +127,16 @@ module.exports = ({ db }) => {
       else set[field] = id;
     }
 
+    // A debt's repayment keeps the amount the debt counted. It can be deleted and recorded again.
+    if (body.amount !== null || type === 'income') {
+      const current = await col(db, 'transactions').findOne(filter);
+      const changes = current?.debtId
+        && (type === 'income' || set.amountMinor.toString() !== current.amountMinor.toString());
+      if (changes && (await exists(db, 'debts', owned(current.debtId, userId)))) {
+        throw invalid('debt_payment', 'This is a debt payment. Delete it and record the payment again');
+      }
+    }
+
     const update = {};
     if (Object.keys(set).length) update.$set = set;
     if (Object.keys(unset).length) update.$unset = unset;
@@ -149,8 +159,15 @@ module.exports = ({ db }) => {
   });
 
   router.delete('/api/transactions/:id', async (req, res) => {
-    await removeMine(db, 'transactions', req.params.id, req.userId, 'transaction_not_found',
-      'That transaction no longer exists');
+    const removed = await col(db, 'transactions').findOneAndDelete(owned(req.params.id, req.userId));
+    if (!removed) throw notFound();
+    // A debt repayment that is deleted is owed again. The debt may be gone, which is fine.
+    if (removed.debtId) {
+      await col(db, 'debts').updateOne(
+        { ...owned(removed.debtId, req.userId), paidMinor: { $gte: removed.amountMinor } },
+        { $inc: { paidMinor: long(-removed.amountMinor) } },
+      );
+    }
     // A shopping item paid with this is to be bought again.
     await col(db, 'shopping').updateMany(
       { userId: req.userId, transactionId: req.params.id },
@@ -161,3 +178,5 @@ module.exports = ({ db }) => {
 
   return router;
 };
+
+Object.assign(module.exports, { MAX_TRANSACTIONS, MAX_TITLE });

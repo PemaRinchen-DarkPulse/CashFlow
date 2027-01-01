@@ -263,6 +263,39 @@ describe('money', () => {
     assert.equal((await balances())[0], 1200);
   });
 
+  test('a debt paid from a budget is an expense there, counted once', async () => {
+    const start = (await balances())[0];
+    const debt = (await send('POST', '/api/debts', { direction: 'owe', name: 'Sonam', total: 500 })).body.debt;
+    const body = { paid: 200, accountId: account.id, budgetId: budget.id, date: `${thisMonth()}-06` };
+    const spentOnDebt = async () => (await send('GET', '/api/transactions')).body.transactions
+      .filter((t) => t.title === 'Paid Sonam');
+    const paid = async () => (await send('GET', '/api/debts')).body.debts.find((d) => d.id === debt.id).paid;
+
+    assert.equal((await send('PATCH', `/api/debts/${debt.id}`, body)).status, 200);
+    await send('PATCH', `/api/debts/${debt.id}`, body);
+    const [expense, ...rest] = await spentOnDebt();
+    assert.deepEqual([expense.amount, expense.budgetId, expense.date, rest.length], [200, budget.id, body.date, 0]);
+    assert.equal((await balances())[0], start - 200);
+    await refused(send('PATCH', `/api/debts/${debt.id}`, { paid: 300, budgetId: 'not-an-id' }), 400, 'budget_not_found');
+    const small = (await send('POST', '/api/budgets', { name: 'Personal saving', limit: 100, icon: 'wallet', color: '#E8589A' }))
+      .body.budget;
+    await refused(send('PATCH', `/api/debts/${debt.id}`, { paid: 301, budgetId: small.id, date: body.date }),
+      409, 'not_enough_left');
+    assert.equal(await paid(), 200);
+    await send('DELETE', `/api/budgets/${small.id}`);
+    await refused(send('PATCH', `/api/transactions/${expense.id}`, { amount: 10 }), 400, 'debt_payment');
+    assert.equal((await send('PATCH', `/api/transactions/${expense.id}`, { amount: 200 })).status, 200);
+
+    await send('DELETE', `/api/transactions/${expense.id}`);
+    assert.deepEqual([await paid(), (await balances())[0]], [0, start]);
+
+    await send('PATCH', `/api/debts/${debt.id}`, body);
+    await send('DELETE', `/api/debts/${debt.id}`);
+    assert.equal((await balances())[0], start - 200);
+    await send('DELETE', `/api/transactions/${(await spentOnDebt())[0].id}`);
+    assert.equal((await balances())[0], start);
+  });
+
   test('transfers and moves', async () => {
     const before = await balances();
     const transfer = await send('POST', '/api/transfers', {

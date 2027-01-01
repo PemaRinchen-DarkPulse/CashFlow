@@ -18,6 +18,8 @@ import { call, isSessionError } from '@/utils/authed-api';
 import { confirm } from '@/utils/confirm';
 import { addMonths, daysBetween, formatDate, fromIsoDay, startOfDay, toIsoDay } from '@/utils/date';
 import { formatNu } from '@/utils/format';
+import { FundBudget, isFundName, monthsOf, Spending } from '@/utils/funds';
+import { Move } from '@/utils/moves';
 import { currentSession, rememberedToken } from '@/utils/session';
 import { useRequest } from '@/utils/use-request';
 
@@ -50,8 +52,16 @@ type Saved = { goal: ServerGoal } | { debt: ServerDebt };
 
 type Tab = 'goals' | 'debts';
 
-// The part of a budget the payment form needs.
-type BudgetChoice = { id: string; name: string; icon: IconName; color: string };
+// The part of a budget the payment form needs. `left` is missing if it could not be worked out.
+type BudgetChoice = { id: string; name: string; icon: IconName; color: string; left?: number };
+type ServerBudget = FundBudget & { name: string; icon: string; color: string };
+
+/** What can be paid from a budget now. A fund also has what it kept from earlier months. */
+function leftIn(budget: ServerBudget, spending: Spending[], moves: Move[]) {
+  const months = monthsOf(budget, spending, moves, new Date());
+  const counted = isFundName(budget.name) ? months : months.slice(0, 1);
+  return Math.max(round2(counted.reduce((sum, m) => sum + m.net, 0)), 0);
+}
 
 const fromGoal = ({ due, ...goal }: ServerGoal): Entry => ({
   ...goal,
@@ -128,17 +138,25 @@ export default function GoalsScreen() {
         if (cancelled) return;
         if (!token) return router.replace('/');
 
-        const [goalsResult, debtsResult, accountsResult, budgetsResult] = await Promise.all([
+        const [goalsResult, debtsResult, accountsResult, budgetsResult, ledger, moved] = await Promise.all([
           call<{ goals: ServerGoal[] }>('/api/goals'),
           call<{ debts: ServerDebt[] }>('/api/debts'),
           call<{ accounts: Account[] }>('/api/accounts'),
-          call<{ budgets: (Omit<BudgetChoice, 'icon'> & { icon: string })[] }>('/api/budgets'),
+          call<{ budgets: ServerBudget[] }>('/api/budgets'),
+          call<{ transactions: Spending[] }>('/api/transactions'),
+          call<{ moves: Move[] }>('/api/moves'),
         ]);
         if (cancelled) return;
         // Fetched each time the tab is opened, so an account just added is on offer.
         if (accountsResult.ok) setAccounts(accountsResult.data.accounts);
         if (budgetsResult.ok) {
-          setBudgets(budgetsResult.data.budgets.map((x) => ({ ...x, icon: x.icon as IconName })));
+          setBudgets(
+            budgetsResult.data.budgets.map((x) => ({
+              ...x,
+              icon: x.icon as IconName,
+              left: ledger.ok && moved.ok ? leftIn(x, ledger.data.transactions, moved.data.moves) : undefined,
+            })),
+          );
         }
         if (goalsResult.ok && debtsResult.ok) {
           setEntries([...goalsResult.data.goals.map(fromGoal), ...debtsResult.data.debts.map(fromDebt)]);
@@ -213,18 +231,20 @@ export default function GoalsScreen() {
   const pay = async (amount: number, accountId?: string, budgetId?: string): Promise<string | null> => {
     if (!paying) return null;
     // Sends the new total rather than the amount, so trying again cannot count it twice.
-    // Goals have no account or budget, so only a debt carries them.
+    // Goals have no account or budget, so only a debt carries them. The day is this device's.
     const result = await call<Saved>(`${pathOf(paying.kind)}/${paying.id}`, {
       method: 'PATCH',
       body: {
         paid: round2(paying.paid + amount),
         ...(paying.kind !== 'goal' && accountId ? { accountId } : {}),
-        ...(paying.kind !== 'goal' && budgetId ? { budgetId } : {}),
+        ...(budgetId ? { budgetId, date: toIsoDay(Date.now()) } : {}),
       },
     });
     if (!result.ok) return result.message;
     put(fromSaved(result.data));
     setPayOpen(false);
+    // The budget has less in it now.
+    if (budgetId) setAttempt((n) => n + 1);
     return null;
   };
 
@@ -693,6 +713,7 @@ function PayForm({
   const [accountId, setAccountId] = useState<string | undefined>();
   const [budgetId, setBudgetId] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
+  const [budgetError, setBudgetError] = useState<string | undefined>();
   const { busy: saving, error: saveError, run } = useRequest();
   const amountRef = useRef<InputRef>(null);
 
@@ -706,56 +727,79 @@ function PayForm({
         ? `Pay ${entry.name}`
         : `Received from ${entry.name}`;
 
+  // Paying a debt is spending, so it comes out of a budget. With none to pick, it can still be paid.
+  const usesBudget = entry?.kind === 'owe';
+
+  const budget = usesBudget ? budgets?.find((x) => x.id === budgetId) : undefined;
+  const most = Math.min(left, budget?.left ?? left);
+  // One that is used up has nothing to pay with, so it is not offered.
+  const payable = budgets?.filter((x) => x.left === undefined || x.left > 0) ?? null;
+
   const submit = () => {
     const value = Number(amount);
-    if (!Number.isFinite(value) || value <= 0) setError('Enter an amount greater than 0.');
+    if (usesBudget && budgets?.length && !budgetId) setBudgetError(
+        payable?.length ? 'Pick the budget you are paying from.' : 'Move money into a budget or raise its limit first.',
+      );
+    else if (!Number.isFinite(value) || value <= 0) setError('Enter an amount greater than 0.');
     else if (value > left) setError(`Only ${money(left)} is left.`);
-    else return run(() => onSave(value, accountId, isGoal ? undefined : budgetId));
-    amountRef.current?.focus();
+    else if (value > most) setError(`${budget?.name} has only ${money(most)} left.`);
+    else return run(() => onSave(value, accountId, usesBudget ? budgetId : undefined));
+    if (!usesBudget || !budgets?.length || budgetId) amountRef.current?.focus();
   };
 
   return (
     <FormSheet visible={visible} onClose={() => !saving && onClose()} title={title}>
       {(track) => (
         <>
-          <AuthField
-            ref={amountRef}
-            label="Amount (Nu.)"
-            placeholder="0.00"
-            value={amount}
-            onChangeText={(v) => {
-              setAmount(v.replace(/[^0-9.]/g, ''));
-              setError(undefined);
-            }}
-            error={error}
-            keyboardType="numeric"
-            maxLength={12}
-            containerStyle={styles.payField}
-            inputStyle={formStyles.curved}
-            returnKeyType="done"
-            onFocus={() => track(amountRef)}
-          />
-          <Pressable
-            style={styles.fillBtn}
-            onPress={() => {
-              setAmount(String(left));
-              setError(undefined);
-            }}
-            hitSlop={12}
-            accessibilityRole="button">
-            <Text style={styles.link}>Use the full {money(left)}</Text>
-          </Pressable>
-          {/* A repayment, either way, can be filed under a budget. */}
-          {!isGoal && (
+          {usesBudget && (
             <PickRow
-              label="Budget (optional)"
-              items={budgets?.map((x) => ({ key: x.id, label: x.name, icon: x.icon, color: x.color })) ?? null}
+              label="Budget"
+              items={payable?.map((x) => ({ key: x.id, label: x.name, icon: x.icon, color: x.color })) ?? null}
               selected={budgetId}
-              onSelect={(key) => setBudgetId(key ?? undefined)}
-              optional
-              empty="No budgets yet. Add one in Budget."
+              onSelect={(key) => {
+                setBudgetId(key ?? undefined);
+                setBudgetError(undefined);
+                setError(undefined);
+              }}
+              empty={budgets?.length ? 'Every budget is used up.' : 'No budgets yet. Add one in Budget.'}
             />
           )}
+          {!!budgetError && (
+            <Text accessibilityRole="alert" style={formStyles.error}>
+              {budgetError}
+            </Text>
+          )}
+          <View>
+            <AuthField
+              ref={amountRef}
+              label="Amount (Nu.)"
+              placeholder="0.00"
+              value={amount}
+              onChangeText={(v) => {
+                setAmount(v.replace(/[^0-9.]/g, ''));
+                setError(undefined);
+              }}
+              error={error}
+              keyboardType="numeric"
+              maxLength={12}
+              inputStyle={formStyles.curved}
+              returnKeyType="done"
+              onFocus={() => track(amountRef)}
+            />
+            {/* Fills in the most that can be paid, level with the box's label. */}
+            {most > 0 && (
+              <Pressable
+                style={styles.fillBtn}
+                onPress={() => {
+                  setAmount(String(most));
+                  setError(undefined);
+                }}
+                hitSlop={8}
+                accessibilityRole="button">
+                <Text style={styles.link}>Use {money(most)}</Text>
+              </Pressable>
+            )}
+          </View>
           {/* Paying a debt moves money out of an account, and being repaid moves it into one. */}
           {!isGoal && (
             <PickRow
@@ -899,7 +943,6 @@ const styles = StyleSheet.create({
   // Forms match the ones in Budget and Accounts: same label, spacing and icon grid.
   field: { marginBottom: 20 },
   kindSwitch: { marginBottom: 20 },
-  payField: { marginBottom: 12 },
   fieldLabel: {
     fontSize: 14,
     lineHeight: 16,
@@ -938,7 +981,7 @@ const styles = StyleSheet.create({
   datePlaceholder: { color: Colors.muted },
   messageBox: { height: 96, paddingVertical: 12, textAlignVertical: 'top' },
   calendarBack: { alignSelf: 'center', paddingVertical: 12 },
-  fillBtn: { alignSelf: 'flex-start', marginBottom: 20 },
+  fillBtn: { position: 'absolute', top: 0, right: 0 },
   sheetActions: { flexDirection: 'row', gap: 12 },
   deleteBtn: {
     width: 44,
