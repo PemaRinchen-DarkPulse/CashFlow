@@ -40,6 +40,7 @@ type Saved = {
 
 /** Up to this many spending slices are named; the rest are gathered under "Other". */
 const MAX_SLICES = 4;
+const SLICE_COLORS = [Colors.purple, Colors.pink, Colors.orange, Colors.green];
 
 const money = (amount: number, decimals = 2) => formatNu(amount, decimals);
 const round2 = (amount: number) => Math.round(amount * 100) / 100;
@@ -65,7 +66,7 @@ function Donut({ slices, total }: { slices: Slice[]; total: number }) {
           const start = (slices.slice(0, i).reduce((sum, x) => sum + x.amount, 0) / total) * c;
           return (
             <Circle
-              key={slice.name}
+              key={slice.color}
               cx={size / 2}
               cy={size / 2}
               r={r}
@@ -148,28 +149,30 @@ export default function Index() {
     const balance = round2((accounts ?? []).reduce((sum, a) => sum + a.balance, 0));
 
     let income = 0;
-    const spentBy = new Map<string, number>();
+    // By title, so the same thing bought twice is one slice, however it was typed.
+    const spentBy = new Map<string, { name: string; amount: number }>();
     for (const t of list) {
       if (!t.date.startsWith(month)) continue;
       if (t.type === 'income') income += t.amount;
-      else spentBy.set(t.budgetId ?? '', round2((spentBy.get(t.budgetId ?? '') ?? 0) + t.amount));
+      else {
+        const name = t.title.trim();
+        const key = name.toLowerCase();
+        const entry = spentBy.get(key);
+        // The list is newest first, so the latest spelling is the one shown.
+        spentBy.set(key, { name: entry?.name ?? name, amount: round2((entry?.amount ?? 0) + t.amount) });
+      }
     }
-    const spent = round2([...spentBy.values()].reduce((sum, v) => sum + v, 0));
+    const spent = round2([...spentBy.values()].reduce((sum, v) => sum + v.amount, 0));
 
-    // Each budget's share of this month's spending, biggest first; what has no budget is its own slice.
-    const named: Slice[] = [...spentBy.entries()]
-      .map(([id, amount]) => {
-        const budget = (budgets ?? []).find((b) => b.id === id);
-        return { name: budget?.name ?? 'No budget', amount, color: budget?.color ?? Colors.inactive };
-      })
-      .sort((a, b) => b.amount - a.amount);
-    const slices = named.slice(0, MAX_SLICES);
+    // Each title's share of this month's spending, biggest first.
+    const named = [...spentBy.values()].sort((a, b) => b.amount - a.amount);
+    const slices: Slice[] = named.slice(0, MAX_SLICES).map((slice, i) => ({ ...slice, color: SLICE_COLORS[i] }));
     const rest = round2(named.slice(MAX_SLICES).reduce((sum, s) => sum + s.amount, 0));
     if (rest > 0) slices.push({ name: 'Other', amount: rest, color: Colors.border });
 
     return { balance, income: round2(income), spent, net: round2(income - spent), slices, recent: list.slice(0, 3) };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `now` only matters when the data changes
-  }, [accounts, budgets, saved]);
+  }, [accounts, saved]);
 
   // Of this month's income; with none, any spending is all of it.
   const spentPct =
@@ -295,7 +298,7 @@ export default function Index() {
                   <Donut slices={figures.slices} total={figures.spent} />
                   <View style={styles.legend}>
                     {figures.slices.map((slice) => (
-                      <View key={slice.name} style={styles.legendRow}>
+                      <View key={slice.color} style={styles.legendRow}>
                         <View style={[styles.dot, { backgroundColor: slice.color }]} />
                         <Text style={styles.legendName} numberOfLines={1}>
                           {slice.name}
