@@ -21,7 +21,8 @@ export function SummaryCard({
 }: {
   label: string;
   amount: string;
-  sub: string;
+  /** A line under the figure. */
+  sub?: string;
   badge?: { value: string; word: string };
   /** How full the bar is, 0 to 100; anything outside is clamped. */
   progress: number;
@@ -52,9 +53,11 @@ export function SummaryCard({
               adjustsFontSizeToFit>
               {amount}
             </Text>
-            <Text style={styles.sub} numberOfLines={1} adjustsFontSizeToFit>
-              {sub}
-            </Text>
+            {!!sub && (
+              <Text style={styles.sub} numberOfLines={1} adjustsFontSizeToFit>
+                {sub}
+              </Text>
+            )}
           </View>
           {action}
           {badge && (
@@ -108,7 +111,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 8 },
     elevation: 8,
   },
-  card: { minHeight: SUMMARY_HEIGHT, borderRadius: 12, padding: 16, overflow: 'hidden' },
+  // Any height to spare is shared between the rows, not left under the last one.
+  card: { minHeight: SUMMARY_HEIGHT, borderRadius: 12, padding: 16, overflow: 'hidden', justifyContent: 'space-between' },
 
   top: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   figure: { flex: 1 },

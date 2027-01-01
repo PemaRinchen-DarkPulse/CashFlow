@@ -170,7 +170,7 @@ export default function Index() {
     const rest = round2(named.slice(MAX_SLICES).reduce((sum, s) => sum + s.amount, 0));
     if (rest > 0) slices.push({ name: 'Other', amount: rest, color: Colors.border });
 
-    return { balance, income: round2(income), spent, net: round2(income - spent), slices, recent: list.slice(0, 3) };
+    return { balance, income: round2(income), spent, slices, recent: list.slice(0, 3) };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `now` only matters when the data changes
   }, [accounts, saved]);
 
@@ -250,7 +250,6 @@ export default function Index() {
             <SummaryCard
               label={`${greetingFor(now.getHours())}${firstName ? `, ${firstName}` : ''}`}
               amount={visible ? money(figures.balance) : mask}
-              sub={visible ? `${figures.net < 0 ? '-' : '+'} ${money(Math.abs(figures.net))} this month` : mask}
               progress={visible ? spentPct : 0}
               over={visible && figures.spent > figures.income}
               stats={[
