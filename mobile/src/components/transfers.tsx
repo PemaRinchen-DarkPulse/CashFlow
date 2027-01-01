@@ -9,8 +9,7 @@ import { BANK_COLOR, PickRow } from '@/components/pick-row';
 import { IconName } from '@/constants/categories';
 import { Colors } from '@/constants/theme';
 import { call, isSessionError } from '@/utils/authed-api';
-import { confirm, notify } from '@/utils/confirm';
-import { formatDate, toIsoDay } from '@/utils/date';
+import { toIsoDay } from '@/utils/date';
 import { formatNu } from '@/utils/format';
 import { isFundName, monthsOf, round2, Spending } from '@/utils/funds';
 import { Move, movedIn, movedOut } from '@/utils/moves';
@@ -65,13 +64,9 @@ function availableFor(budget: BudgetChoice, from: string | undefined, records: R
   return Math.max(round2(Math.min(unspent, there + Math.max(unspent - placed, 0))), 0);
 }
 
-const SHOWN = 5;
 const money = (amount: number) => formatNu(amount, Number.isInteger(amount) ? 0 : 2);
 
-/**
- * The button that records money taken from one bank account to another, and the latest such
- * transfers, each with an Undo.
- */
+/** The button that records money taken from one bank account to another. */
 export function Transfers({
   accounts,
   onChanged,
@@ -83,7 +78,6 @@ export function Transfers({
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   // What a transfer can be for. null until loaded, or if they could not be.
   const [records, setRecords] = useState<Records | null>(null);
-  const budgets = records?.budgets ?? null;
   const [loadError, setLoadError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [open, setOpen] = useState(false);
@@ -124,21 +118,7 @@ export function Transfers({
 
   // Newest first.
   const newestFirst = transfers.slice().reverse();
-  const budgetName = (id?: string | null) => budgets?.find((b) => b.id === id)?.name;
-  const nameOf = (id: string) => accounts.find((a) => a.id === id)?.name ?? 'a deleted account';
   const enough = accounts.length >= 2;
-
-  const undo = (t: Transfer) =>
-    confirm(
-      'Undo transfer',
-      `Put ${money(t.amount)} back in ${nameOf(t.fromAccountId)}?`,
-      'Undo',
-      async () => {
-        const result = await call<null>(`/api/transfers/${t.id}`, { method: 'DELETE' });
-        if (!result.ok && result.code !== 'transfer_not_found') return notify('Could not undo', result.message);
-        changed();
-      },
-    );
 
   return (
     <View style={styles.wrap}>
@@ -157,26 +137,6 @@ export function Transfers({
         <Text style={styles.note}>Add a second bank account to transfer between them.</Text>
       )}
       {!!loadError && <Text style={styles.note}>{loadError}</Text>}
-      {newestFirst.slice(0, SHOWN).map((t) => (
-        <View key={t.id} style={styles.line}>
-          <View style={styles.flex}>
-            <Text style={styles.text}>
-              {money(t.amount)} from {nameOf(t.fromAccountId)} to {nameOf(t.toAccountId)}
-            </Text>
-            <Text style={styles.note}>
-              {formatDate(Date.parse(t.createdAt))}
-              {budgetName(t.budgetId) ? ` · ${budgetName(t.budgetId)}` : ''}
-            </Text>
-          </View>
-          <Pressable
-            onPress={() => undo(t)}
-            hitSlop={12}
-            accessibilityRole="button"
-            accessibilityLabel={`Undo transfer of ${money(t.amount)}`}>
-            <Text style={styles.action}>Undo</Text>
-          </Pressable>
-        </View>
-      ))}
       <TransferForm
         key={formKey}
         visible={open}
@@ -334,7 +294,6 @@ function TransferForm({
 
 const styles = StyleSheet.create({
   wrap: { marginTop: 12, gap: 12 },
-  flex: { flex: 1 },
   pressed: { opacity: 0.7 },
   button: {
     flexDirection: 'row',
@@ -348,8 +307,6 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.tint,
   },
   action: { color: Colors.purple, fontWeight: '600', fontSize: 13 },
-  line: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  text: { fontSize: 13, color: Colors.text },
   note: { fontSize: 12, color: Colors.muted },
   amountField: { marginBottom: 12 },
   fill: { alignSelf: 'flex-start', marginBottom: 20 },
