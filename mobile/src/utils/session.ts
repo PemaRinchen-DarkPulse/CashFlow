@@ -5,8 +5,8 @@ import { clearApiCache, type Session, type User } from '@/utils/api';
 
 // The session token kept for "Remember Me": the keychain on phones, localStorage on web.
 const KEY = 'cashflow.token';
-// Who last signed in on this device, so that next time only the PIN is asked. Kept after signing out.
-const ACCOUNT_KEY = 'cashflow.account';
+// The email last signed in with on this device, filled in again at login. Kept after signing out.
+const EMAIL_KEY = 'cashflow.email';
 const web = Platform.OS === 'web';
 
 // The signed-in session for this run of the app, whether or not it is remembered.
@@ -18,25 +18,20 @@ export function currentSession() {
 
 export function setSession(token: string, user: User) {
   current = { token, user };
-  // Not waited for, and no harm if it fails: the email is simply asked for again.
-  rememberAccount({ email: user.email, name: user.name }).catch(() => {});
+  // Not waited for, and no harm if it fails: the email is simply typed again.
+  rememberEmail(user.email).catch(() => {});
 }
 
-export type SavedAccount = { email: string; name: string };
-
-async function rememberAccount(account: SavedAccount) {
-  const value = JSON.stringify(account);
-  if (web) localStorage.setItem(ACCOUNT_KEY, value);
-  else await SecureStore.setItemAsync(ACCOUNT_KEY, value);
+async function rememberEmail(email: string) {
+  if (web) localStorage.setItem(EMAIL_KEY, email);
+  else await SecureStore.setItemAsync(EMAIL_KEY, email);
 }
 
-export async function savedAccount(): Promise<SavedAccount | null> {
+export async function savedEmail() {
   try {
-    const value = web ? localStorage.getItem(ACCOUNT_KEY) : await SecureStore.getItemAsync(ACCOUNT_KEY);
-    const account = value ? JSON.parse(value) : null;
-    return account?.email ? account : null;
+    return web ? localStorage.getItem(EMAIL_KEY) : await SecureStore.getItemAsync(EMAIL_KEY);
   } catch {
-    // Unreadable storage: ask for the email.
+    // Unreadable storage: type it again.
     return null;
   }
 }

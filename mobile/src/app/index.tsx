@@ -8,7 +8,7 @@ import { authLook, AuthLayout } from '@/components/auth-layout';
 import { FloatingField, FloatingPin } from '@/components/floating-field';
 import { Colors } from '@/constants/theme';
 import { api, Session } from '@/utils/api';
-import { restorableToken, SavedAccount, savedAccount, startSession } from '@/utils/session';
+import { restorableToken, savedEmail, startSession } from '@/utils/session';
 
 type Errors = { email?: string; pin?: string };
 
@@ -23,21 +23,16 @@ export default function LoginScreen() {
   const [busy, run] = useBusy();
   // Keeps the form hidden until it is known that nobody is signed in.
   const [restoring, setRestoring] = useState(true);
-  // Set when someone has signed in on this device before: their email is filled in and only the PIN is asked.
-  const [account, setAccount] = useState<SavedAccount | null>(null);
 
   // Skip this screen if a remembered session is still good.
   useEffect(() => {
     // Not waited for: wakes the server and its database while the email and PIN are being typed.
     api('/warm');
     let cancelled = false;
-    Promise.all([restorableToken(), savedAccount()]).then(([token, last]) => {
+    Promise.all([restorableToken(), savedEmail()]).then(([token, last]) => {
       if (cancelled) return;
       if (token) return router.replace('/home');
-      if (last) {
-        setAccount(last);
-        setEmail(last.email);
-      }
+      if (last) setEmail(last);
       setRestoring(false);
     });
     return () => {
@@ -70,50 +65,28 @@ export default function LoginScreen() {
     }
   };
 
-  const useAnotherAccount = () => {
-    setAccount(null);
-    setEmail('');
-    setPin('');
-    setErrors({});
-    setNotice(null);
-  };
-
   if (restoring) return <View style={styles.restoring} />;
 
   return (
     <AuthLayout question="Not registered?" link="Sign up" onLink={() => router.push('/sign-up')}>
       {notice && <Text style={authStyles.notice}>{notice}</Text>}
 
-      {account ? (
-        <View style={styles.account}>
-          <Text style={styles.welcome} numberOfLines={1}>
-            Welcome back{account.name ? `, ${account.name.trim().split(/\s+/)[0]}` : ''}
-          </Text>
-          <Text style={styles.accountEmail} numberOfLines={1}>
-            {account.email}
-          </Text>
-          <Pressable onPress={useAnotherAccount} hitSlop={12} accessibilityRole="button">
-            <Text style={styles.forgot}>Use another account</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <FloatingField
-          ref={emailRef}
-          label="Email address"
-          value={email}
-          error={errors.email}
-          onChangeText={(value) => {
-            setEmail(value);
-            setErrors((e) => ({ ...e, email: undefined }));
-          }}
-          keyboardType="email-address"
-          autoCapitalize="none"
-          autoCorrect={false}
-          returnKeyType="next"
-          submitBehavior="submit"
-          onSubmitEditing={() => pinRef.current?.focus()}
-        />
-      )}
+      <FloatingField
+        ref={emailRef}
+        label="Email address"
+        value={email}
+        error={errors.email}
+        onChangeText={(value) => {
+          setEmail(value);
+          setErrors((e) => ({ ...e, email: undefined }));
+        }}
+        keyboardType="email-address"
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => pinRef.current?.focus()}
+      />
 
       <FloatingPin
         ref={pinRef}
@@ -160,9 +133,6 @@ export default function LoginScreen() {
 
 const styles = StyleSheet.create({
   restoring: { flex: 1, backgroundColor: Colors.card },
-  account: { alignItems: 'center', gap: 4, marginBottom: 20 },
-  welcome: { fontSize: 16, fontWeight: '700', color: Colors.text },
-  accountEmail: { fontSize: 13, color: Colors.muted },
   options: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
   remember: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   box: {
